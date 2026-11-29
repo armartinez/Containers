@@ -72,8 +72,8 @@ struct ReportStoreTests {
         #expect(try await store.body(of: written.id) == transcript)
     }
 
-    /// Deflated as Xcode deflates its own, so that anything that reads a gzip
-    /// file can read one of these.
+    /// Deflated in the gzip format, so that anything that reads a gzip file
+    /// can read one of these.
     @Test("Body is gzipped")
     func keepsBodyDeflated() async throws {
         let (store, root) = try makeStore()

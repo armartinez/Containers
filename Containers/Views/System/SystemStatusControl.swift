@@ -24,16 +24,10 @@ struct SystemStatusControl: View {
     var body: some View {
         Button(action: showMenu) {
             HStack(spacing: 4) {
-                Group {
-                    if let level = containerSystem.status.gaugeLevel {
-                        StatusGauge(level: level)
-                    } else {
-                        Image(systemName: containerSystem.status.symbol)
-                    }
-                }
-                .foregroundStyle(containerSystem.status.color)
-                .animation(.default, value: containerSystem.status)
-                .frame(width: 19)
+                StatusGauge(level: containerSystem.status.gaugeLevel)
+                    .foregroundStyle(containerSystem.status.color)
+                    .animation(.default, value: containerSystem.status)
+                    .frame(width: 19)
 
                 Text(containerSystem.status.message)
                     .foregroundStyle(containerSystem.status.color)
@@ -123,7 +117,7 @@ struct SystemStatusControl: View {
             do throws(SystemActions.Failure) {
                 try await systemActions.perform(action)
             } catch {
-                errorAlert = ErrorAlert(error.title, error: error.underlying)
+                errorAlert = error.alert
             }
         }
     }

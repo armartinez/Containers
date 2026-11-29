@@ -11,8 +11,7 @@ import UniformTypeIdentifiers
 
 /// A file or folder shown as the folders that lead to it, in an `NSPathControl`.
 ///
-/// In the standard style it shows the path, as Music shows its media folder, and a click on a folder opens it in
-/// Finder. In the pop-up style its menu lists the folders that lead to it, and "Choose…" picks another in an open
+/// In the standard style it shows the path, and a click on a folder opens it in Finder. In the pop-up style its menu lists the folders that lead to it, and "Choose…" picks another in an open
 /// panel. When it chooses a folder, one of the folders above can be picked too; the sandbox only grants access to what
 /// the panel returns, so the panel confirms the pick unless the app can already read that folder.
 struct PathControl: NSViewRepresentable {
@@ -65,7 +64,6 @@ struct PathControl: NSViewRepresentable {
         }
 
         @objc func pathChanged(_ pathControl: NSPathControl) {
-            // As in Music, a click on a folder of the path opens it in Finder.
             if pathControl.pathStyle == .standard, let clicked = pathControl.clickedPathItem?.url {
                 if !NSWorkspace.shared.open(clicked) {
                     NSWorkspace.shared.activateFileViewerSelecting([clicked])

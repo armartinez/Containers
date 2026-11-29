@@ -8,7 +8,7 @@
 import SwiftUI
 
 extension View {
-    /// Answers Return; disabled, it drops to a plain button, as AppKit's default button does.
+    /// Answers Return; disabled, it drops to a plain button, so it doesn't look like it would.
     @ViewBuilder
     func defaultAction(enabled: Bool) -> some View {
         if enabled {

@@ -26,7 +26,7 @@ struct ReportsView: View {
 
     @State private var reading: Task<Void, Never>?
 
-    /// How long a report stays selected before it counts as read, as in Mail.
+    /// How long a report stays selected before it counts as read, so passing over one doesn't mark it.
     private static let readingTime: Duration = .seconds(2)
 
     private var trimmedText: String {
@@ -49,7 +49,10 @@ struct ReportsView: View {
             noun: "Report",
             name: \.name,
             open: open,
-            delete: delete
+            delete: delete,
+            // A report is the outcome of work, not work under way or its failure mark.
+            pendingWork: { _ in nil },
+            failure: { _ in nil }
         )
     }
 
@@ -61,7 +64,6 @@ struct ReportsView: View {
         TableView(
             rows: filteredReports,
             selection: $selection,
-            // Newest first, as Console opens on the most recent it keeps.
             sortOrder: [KeyPathComparator(\.date, order: .reverse)],
             actions: $actions,
             command: $command,

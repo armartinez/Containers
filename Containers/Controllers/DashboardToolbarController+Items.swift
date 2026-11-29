@@ -38,7 +38,7 @@ extension DashboardToolbarController: NSToolbarDelegate {
         case Self.addIdentifier:
             buttonItem(
                 itemIdentifier, label: "New", toolTip: "New",
-                symbolName: "plus", isEnabled: isEnabled && isAddEnabled,
+                symbolName: "plus", isEnabled: isEnabled,
                 action: #selector(addInvoked))
         case Self.clearIdentifier:
             buttonItem(

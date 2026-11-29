@@ -14,7 +14,7 @@ struct ImageDetailWindow: View {
     @Environment(ImageManager.self) private var imageManager
     let imageReference: String
 
-    @SwiftUI.State private var image: ImageItem?
+    @SwiftUI.State private var image: ContainersCore.ImageResource?
     @SwiftUI.State private var isLoading: Bool = true
     @SwiftUI.State private var toolbarController = DetailToolbarController()
 
@@ -63,14 +63,7 @@ struct ImageDetailWindow: View {
         defer { isLoading = false }
 
         do {
-            let items = try await imageManager.list(platform: .current)
-            if let match = items.first(where: {
-                $0.description.reference == imageReference
-            }) {
-                image = ImageItem(match)
-            } else {
-                image = nil
-            }
+            image = try await imageManager.list(platform: .current).first { $0.name == imageReference }
         } catch {
             image = nil
         }
@@ -79,12 +72,11 @@ struct ImageDetailWindow: View {
 
 struct ImageDetailView: View {
     @Environment(ImageManager.self) private var imageManager
-    @Environment(ContainerSystem.self) private var containerSystem
     @Environment(ReportManager.self) private var reportManager
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openURL) private var openURL
 
-    let image: ImageItem
+    let image: ContainersCore.ImageResource
     let toolbarController: DetailToolbarController
 
     @SwiftUI.State private var selectedCategory: DetailCategory = .history
@@ -189,15 +181,15 @@ struct ImageDetailView: View {
         } message: {
             Text("You can’t undo this action.")
         }
-        .errorAlert($errorAlert)
+        .alert($errorAlert)
     }
 
     private var toolbarItems: [DetailToolbarItem] {
         [
-            // A build and a fetch are both reported against the image they
-            // were making, which is the image this window is about.
+            // A build and a fetch are both reported under the identity of the
+            // image they were making, which is the image this window is about.
             .reports(
-                about: image.imageDescription.reference,
+                about: image.resourceID.name,
                 ofKind: [.image, .build],
                 from: reportManager,
                 openURL: openURL
@@ -206,9 +198,7 @@ struct ImageDetailView: View {
                 id: "run",
                 title: "Run",
                 icon: "play.fill",
-                help: "Run container",
-                // Beside the CLI, containers are its API server's to run.
-                isEnabled: !containerSystem.isReadOnly
+                help: "Run container"
             ) {
                 showCreateContainer = true
             },
@@ -233,8 +223,7 @@ struct ImageDetailView: View {
                 id: "delete",
                 title: "Delete",
                 icon: "trash",
-                help: "Delete image",
-                isEnabled: !containerSystem.isReadOnly
+                help: "Delete image"
             ) {
                 showDeleteConfirmation = true
             },

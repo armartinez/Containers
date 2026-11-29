@@ -10,7 +10,7 @@ import Synchronization
 
 /// The container system's settings, by name, as its `config.toml` sets them.
 ///
-/// The system reads them from its folder each time it starts; until then, they're the container CLI's defaults.
+/// The system reads them from its folder each time it starts; until then, they're the defaults.
 public enum DefaultsStore {
     /// Known configuration keys.
     public enum Key: String {

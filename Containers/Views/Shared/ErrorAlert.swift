@@ -10,6 +10,9 @@ import ContainerizationError
 import ContainersCore
 import SwiftUI
 
+// TODO: Once an alert has to show something no error causes, such as an update being available, add a general
+// alert type and make this one of the ways to build it. Every alert today starts from an error, so this name fits.
+
 /// What went wrong, put the way an alert is meant to put it: a title naming
 /// the problem, a sentence that can be acted on, and the raw error kept out of
 /// the way until it is asked for.
@@ -28,12 +31,15 @@ struct ErrorAlert: Identifiable, Equatable {
     /// The title says what failed; the error says why, in the only part of it
     /// written for a person to read.
     ///
-    /// - Parameters showsDetails: Whether the raw error is kept behind a
-    ///   disclosure. Turn it off where the message is the whole account and
-    ///   there is nothing worth unfolding.
+    /// - Parameters:
+    ///   - title: What failed.
+    ///   - error: Why it failed, which becomes the message.
+    ///   - showsDetails: Whether the raw error is kept behind a disclosure.
+    ///     Turn it off where the message is the whole account and there is
+    ///     nothing worth unfolding.
     init(_ title: String, error: Error, showsDetails: Bool = true) {
         let raw = String(describing: error)
-        let message = Self.message(for: error)
+        let message = error.alertMessage
 
         self.init(
             title,
@@ -45,23 +51,23 @@ struct ErrorAlert: Identifiable, Equatable {
     static func == (lhs: ErrorAlert, rhs: ErrorAlert) -> Bool {
         lhs.id == rhs.id
     }
+}
 
+extension Error {
+    /// The part of the error written for a person to read, as an alert's message puts it.
+    ///
     /// A `ContainerizationError` describes itself as `code: "message"`, of
     /// which only the message was written to be read.
-    private static func message(for error: Error) -> String {
-        if let error = error as? ContainerCLIError {
-            return error.message
-        }
-
-        guard let error = error as? ContainerizationError else {
-            return error.localizedDescription
+    var alertMessage: String {
+        guard let error = self as? ContainerizationError else {
+            return localizedDescription
         }
 
         let message = error.message.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
 
-        return message.isEmpty ? error.localizedDescription : message
+        return message.isEmpty ? localizedDescription : message
     }
 }
 
@@ -69,7 +75,7 @@ extension View {
     /// Presents errors as the alert AppKit builds: the app icon, centred text,
     /// and an accent-filled default button, none of which SwiftUI's own alert
     /// draws on macOS.
-    func errorAlert(_ alert: Binding<ErrorAlert?>) -> some View {
+    func alert(_ alert: Binding<ErrorAlert?>) -> some View {
         modifier(ErrorAlertModifier(alert: alert))
     }
 }
@@ -91,27 +97,38 @@ private struct ErrorAlertModifier: ViewModifier {
     }
 
     private func present(_ alert: ErrorAlert) {
-        let nsAlert = NSAlert()
-        nsAlert.alertStyle = .warning
-        nsAlert.messageText = alert.title
-        nsAlert.informativeText = alert.message
-        nsAlert.addButton(withTitle: "OK")
+        alert.present(for: window) {
+            self.alert = nil
+        }
+    }
+}
 
-        if let details = alert.details {
-            nsAlert.accessoryView = ErrorDetailsView(
+extension ErrorAlert {
+    /// Presents the alert as a sheet on `window`, or on its own where there's no window to hang it off, as from
+    /// the menu bar, whose menu has closed by the time an action fails.
+    ///
+    /// - Parameters:
+    ///   - window: The window the alert came from, if it's still on screen.
+    ///   - onDismiss: Called once the alert is dismissed.
+    func present(for window: NSWindow? = nil, onDismiss: @escaping () -> Void = {}) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+
+        if let details {
+            alert.accessoryView = ErrorDetailsView(
                 details: details,
-                alert: nsAlert
+                alert: alert
             )
         }
 
-        let dismiss: (NSApplication.ModalResponse) -> Void = { _ in
-            self.alert = nil
-        }
-
         if let window, window.isVisible {
-            nsAlert.beginSheetModal(for: window, completionHandler: dismiss)
+            alert.beginSheetModal(for: window) { _ in onDismiss() }
         } else {
-            dismiss(nsAlert.runModal())
+            alert.runModal()
+            onDismiss()
         }
     }
 }

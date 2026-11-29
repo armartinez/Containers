@@ -103,62 +103,6 @@ extension UserDefaults {
         applicationDataRootBookmarkData == nil && applicationDataRoot.standardizedFileURL == defaultAppRoot.standardizedFileURL
     }
 
-    private static let systemModeKey = "systemMode"
-
-    /// Whether the app sets up its own container system or uses the container CLI's, or `nil` until the user chooses.
-    static var systemMode: ContainerSystem.Mode? {
-        get {
-            UserDefaults.standard.string(forKey: systemModeKey).flatMap(ContainerSystem.Mode.init(rawValue:))
-        }
-        set {
-            UserDefaults.standard.set(newValue?.rawValue, forKey: systemModeKey)
-        }
-    }
-
-    static var systemDataRoot: URL {
-        switch systemMode {
-        case .cliCompatibility: cliDataRoot ?? ContainerCLI.defaultAppRoot
-        case .default, nil: applicationDataRoot
-        }
-    }
-
-    private static let cliDataRootBookmarkKey = "cliDataRootBookmark"
-
-    static var cliDataRoot: URL? {
-        if let bookmarkData = UserDefaults.standard.data(forKey: cliDataRootBookmarkKey) {
-            var isStale = false
-
-            guard
-                let url = try? URL(
-                    resolvingBookmarkData: bookmarkData,
-                    options: [.withSecurityScope],
-                    relativeTo: nil,
-                    bookmarkDataIsStale: &isStale
-                )
-            else {
-                UserDefaults.standard.removeObject(forKey: cliDataRootBookmarkKey)
-
-                return nil
-            }
-
-            if isStale, let refreshedBookmark = try? url.bookmarkData(options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil) {
-                setCLIDataRoot(bookmarkData: refreshedBookmark)
-            }
-
-            return url
-        }
-
-        guard applicationDataRootBookmarkData != nil, applicationDataRoot.isSameFolder(as: ContainerCLI.defaultAppRoot) else {
-            return nil
-        }
-
-        return applicationDataRoot
-    }
-
-    static func setCLIDataRoot(bookmarkData: Data) {
-        UserDefaults.standard.set(bookmarkData, forKey: cliDataRootBookmarkKey)
-    }
-
     static func setApplicationDataRoot(_ url: URL, bookmarkData: Data?) {
         applicationDataRoot = url
         applicationDataRootBookmarkData = bookmarkData

@@ -62,7 +62,7 @@ public final class ContainerManager {
     ///   - registryScheme: The scheme to reach the image's registry with.
     ///   - progress: A progress that follows the work, step by step, or `nil` to not follow it.
     /// - Returns: The container's ID.
-    /// - Throws: ``ContainerCLIError/apiServerRunning`` while the system is read-only, or an error if a container with the same ID exists or the container can't be created.
+    /// - Throws: An error if a container with the same ID exists or the container can't be created.
     @discardableResult
     public func create(
         from imageReference: String,
@@ -92,39 +92,61 @@ public final class ContainerManager {
         let progress = progress ?? Progress(parent: nil)
         progress.totalUnitCount = 6
 
-        let (configuration, kernel) = try await progress.performStep(pendingUnitCount: 5) { step in
-            try await createContainerConfig(
-                id: containerID,
-                imageReference: imageReference,
-                arguments: arguments.map { "\($0.key)=\($0.value)" },
-                process: process,
-                configuration: configuration,
-                options: options,
-                registryScheme: registryScheme,
-                progress: step
-            )
-        }
+        // An image the creation pulls goes with it when it's cancelled, as no work is resumed; one that was
+        // there before is kept.
+        let imageService = try containerSystem.imageService
+        let processedReference = try Reference.normalized(imageReference).description
+        let imageExisted = try await imageService.list().contains { $0.reference == processedReference }
+        var isCreated = false
 
-        try Task.checkCancellation()
+        do {
+            let (settled, kernel) = try await progress.performStep(pendingUnitCount: 5) { step in
+                try await createContainerConfig(
+                    id: containerID,
+                    imageReference: imageReference,
+                    arguments: arguments.map { "\($0.key)=\($0.value)" },
+                    process: process,
+                    configuration: configuration,
+                    options: options,
+                    registryScheme: registryScheme,
+                    progress: step
+                )
+            }
 
-        try await progress.performStep("Creating container") { _ in
-            try await service.create(
-                configuration: configuration,
-                kernel: kernel,
-                options: ContainerCreateOptions(autoRemove: options.deleteOnTermination)
-            )
-        }
+            try Task.checkCancellation()
 
-        if Task.isCancelled {
-            try? await service.delete(id: configuration.id)
-            throw CancellationError()
+            try await progress.performStep("Creating container") { _ in
+                try await service.create(
+                    configuration: settled,
+                    kernel: kernel,
+                    options: ContainerCreateOptions(autoRemove: options.deleteOnTermination)
+                )
+            }
+
+            isCreated = true
+
+            try Task.checkCancellation()
+        } catch {
+            if Task.isCancelled {
+                logger.info("Creation cancelled, discarding container \(containerID)")
+
+                if isCreated {
+                    try? await service.delete(id: containerID)
+                }
+
+                if !imageExisted {
+                    await imageService.discard(references: [processedReference])
+                }
+            }
+
+            throw error
         }
 
         if !options.cidfile.isEmpty {
-            try writeCIDFile(path: options.cidfile, id: configuration.id)
+            try writeCIDFile(path: options.cidfile, id: containerID)
         }
 
-        return configuration.id
+        return containerID
     }
 
     /// Starts a container.
@@ -134,7 +156,7 @@ public final class ContainerManager {
     ///   - detach: Whether to return as soon as the container starts, rather than wait for it to exit.
     ///   - progress: A progress that follows the work, step by step, or `nil` to not follow it.
     /// - Returns: The container's exit code, or `nil` if `detach` is `true`.
-    /// - Throws: ``ContainerCLIError/apiServerRunning`` while the system is read-only, or an error if the container can't start. A container that fails to start is stopped.
+    /// - Throws: An error if the container can't start. A container that fails to start is stopped.
     @discardableResult
     public func run(id: String, detach: Bool = true, progress: Progress? = nil) async throws -> Int32? {
         logger.info("Starting container", metadata: ["id": "\(id)"])
@@ -149,7 +171,7 @@ public final class ContainerManager {
 
             logger.error("Failed to start container \(id): \(error)")
 
-            if error is ContainerizationError || error is ContainerCLIError {
+            if error is ContainerizationError {
                 throw error
             }
 
@@ -163,22 +185,31 @@ public final class ContainerManager {
         return try await service.wait(id: id)
     }
 
-    /// Returns the memory and CPU time each running container uses, or an empty array if the system isn't running.
-    public func resourceUsage() async -> [ContainerResourceUsage] {
+    /// Returns the memory, CPU time, network and disk I/O each running container uses, or an empty array if the system isn't running.
+    public func stats() async -> [ContainerStats] {
         guard let service = try? containerSystem.containerService else {
             return []
         }
 
-        return await service.resourceUsage()
+        return await service.stats()
+    }
+
+    /// Returns whether any container is running, including the ones the container system runs itself, such as the builder.
+    public func hasRunningContainers() async -> Bool {
+        guard let service = try? containerSystem.containerService else {
+            return false
+        }
+
+        return await service.list().contains { $0.status == .running }
     }
 
     /// Returns every container, except the ones the container system uses itself, such as the builder.
-    public func list() async throws -> [ContainerSnapshot] {
+    public func list() async throws -> [ManagedContainer] {
         let service = try containerSystem.containerService
 
-        return await service.list().filter { snapshot in
-            !Self.internalContainerIDs.contains(snapshot.configuration.id)
-        }
+        return await service.list()
+            .filter { !Self.internalContainerIDs.contains($0.configuration.id) }
+            .map(ManagedContainer.init)
     }
 
     /// Returns a container.
@@ -186,7 +217,7 @@ public final class ContainerManager {
     /// - Parameter id: The container's ID.
     /// - Returns: The container.
     /// - Throws: An error if there's no container with that ID.
-    public func container(withID id: String) async throws -> ContainerSnapshot {
+    public func container(withID id: String) async throws -> ManagedContainer {
         let service = try containerSystem.containerService
         let snapshots = await service.list()
 
@@ -196,7 +227,7 @@ public final class ContainerManager {
             throw ContainerizationError(.notFound, message: "Container not found: \(id)")
         }
 
-        return snapshot
+        return ManagedContainer(snapshot)
     }
 
     /// Runs a command in a running container and returns its output.
@@ -205,7 +236,7 @@ public final class ContainerManager {
     ///   - id: The container's ID.
     ///   - arguments: The command and its arguments.
     /// - Returns: What the command writes to its standard output.
-    /// - Throws: ``ContainerCLIError/apiServerRunning`` while the system is read-only, or an error if the container isn't running or the command can't run.
+    /// - Throws: An error if the container isn't running or the command can't run.
     public func exec(id: String, arguments: [String]) async throws -> String {
         let service = try containerSystem.containerService
         return try await service.exec(id: id, arguments: arguments)
@@ -216,7 +247,7 @@ public final class ContainerManager {
     /// - Parameters:
     ///   - ids: The IDs of the containers to stop.
     ///   - timeoutSeconds: How long to wait for each process to exit after sending it `SIGTERM`.
-    /// - Throws: ``ContainerCLIError/apiServerRunning`` while the system is read-only, or an error that lists each container that couldn't be stopped.
+    /// - Throws: An error that lists each container that couldn't be stopped.
     public func stop(ids: [String], timeoutSeconds: Int32) async throws {
         let service = try containerSystem.containerService
         let stopOptions = ContainerStopOptions(timeoutInSeconds: timeoutSeconds, signal: SIGTERM)
@@ -226,9 +257,6 @@ public final class ContainerManager {
         for id in ids {
             do {
                 try await service.stop(id: id, options: stopOptions)
-            } catch ContainerCLIError.apiServerRunning {
-                // Refused for the whole system, so for every one of them.
-                throw ContainerCLIError.apiServerRunning
             } catch {
                 logger.error("Failed to stop container \(id): \(error)")
                 failed.append((id, error))
@@ -258,7 +286,7 @@ public final class ContainerManager {
     /// - Parameters:
     ///   - ids: The IDs of the containers to delete.
     ///   - force: Whether to stop a running container and delete it, rather than leave it.
-    /// - Throws: ``ContainerCLIError/apiServerRunning`` while the system is read-only, or an error that lists each container that couldn't be deleted.
+    /// - Throws: An error that lists each container that couldn't be deleted.
     public func delete(ids: [String], force: Bool) async throws {
         let service = try containerSystem.containerService
         let snapshots = await service.list()
@@ -287,9 +315,6 @@ public final class ContainerManager {
                 try await service.delete(id: id)
 
                 deleted.append(id)
-            } catch ContainerCLIError.apiServerRunning {
-                // Refused for the whole system, so for every one of them.
-                throw ContainerCLIError.apiServerRunning
             } catch {
                 logger.error("Failed to delete container \(id): \(error)")
                 failed.append((id, error))
@@ -392,7 +417,7 @@ public final class ContainerManager {
         reference: String,
         platform: Platform,
         insecure: Bool,
-        imageService: any ImageService,
+        imageService: ImageService,
         progress: Progress
     ) async throws -> ImageDescription {
         let existingImages = try await imageService.list()

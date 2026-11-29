@@ -13,13 +13,13 @@ import Logging
 /// Custom build pipeline that uses ImageService for image resolution instead of XPC
 actor BuildPipeline {
     let config: Builder.BuildConfig
-    let imageService: any ImageService
+    let imageService: ImageService
     let logger: Logger
 
     /// The content the image service's images are made of, which BuildKit reads and writes through the pipeline.
     var contentStore: ContentStore { imageService.contentStore }
 
-    init(config: Builder.BuildConfig, imageService: any ImageService) {
+    init(config: Builder.BuildConfig, imageService: ImageService) {
         self.config = config
         self.imageService = imageService
         var logger = Logger(label: "app.containers.sandboxed-pipeline")

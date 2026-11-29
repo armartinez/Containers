@@ -17,15 +17,24 @@ struct DashboardStatusBar: View {
 
     @Binding var errorAlert: ErrorAlert?
 
-    @SwiftUI.State private var usage = ResourceUsage.zero
+    @SwiftUI.State private var stats = ContainerStatsSummary.zero
+    @SwiftUI.State private var isWindowVisible = false
 
-    /// Each container's CPU time at the last reading, to measure the next by.
+    /// Each container's CPU time at the last reading, to measure the next by. Kept across restarts of the
+    /// sampling, which a container starting or stopping causes, so the others' CPU usage carries on.
     @SwiftUI.State private var cpuSamples: [String: CPUSample] = [:]
-    @SwiftUI.State private var lastDiskReading: Date = .distantPast
 
     private struct CPUSample {
         let usageMicroseconds: UInt64
         let date: Date
+    }
+
+    /// What the sampling depends on: it runs only while the readings can be seen, and starts over when a
+    /// container starts or stops.
+    private struct SamplingTrigger: Equatable {
+        let isWindowVisible: Bool
+        let systemStatus: ContainerSystem.Status
+        let lastContainerChange: Date
     }
 
     var body: some View {
@@ -35,27 +44,23 @@ struct DashboardStatusBar: View {
             Divider()
                 .frame(height: 16)
 
+            // TODO: Show the disk space the system uses, split into images, containers and volumes as
+            // `container system df` does. `ContainerSystem.diskUsage()` measures the total; follow the
+            // folder's changes with `FolderEvents` to update it rather than poll.
+            // In the order and units of `container stats`, one value each; the tooltips break them down.
             HStack(spacing: 12) {
-                if !containerSystem.isReadOnly {
-                    reading("memorychip", String(format: "%.2f GB", usage.memoryUsage))
-                    reading("cpu", String(format: "%.0f%%", usage.cpuUsage))
-                }
-
-                reading("internaldrive", String(format: "%.2f GB", usage.diskUsage))
+                reading("cpu", stats.cpuText)
+                    .help("CPU usage")
+                reading("memorychip", stats.memoryText)
+                    .help(stats.memoryDetails)
+                reading("network", stats.networkText)
+                    .help(stats.networkDetails)
+                reading("internaldrive", stats.diskText)
+                    .help(stats.diskDetails)
             }
             .foregroundStyle(.secondary)
 
             Spacer()
-
-            if showsTerminal {
-                Button(action: openTerminal) {
-                    Image(systemName: "apple.terminal.on.rectangle")
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .help("Open Terminal")
-                .padding(.trailing, 2)
-            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -63,35 +68,17 @@ struct DashboardStatusBar: View {
         .overlay(alignment: .top) {
             Divider()
         }
-        .task {
-            // TODO: Improve the 2-second polling.
-            while !Task.isCancelled {
-                await updateUsage()
-
-                try? await Task.sleep(for: .seconds(2))
-            }
+        .onWindowVisibilityChange { isVisible in
+            isWindowVisible = isVisible
         }
-    }
-
-    /// While the app manages the CLI's folder itself, the CLI is better left alone.
-    private var showsTerminal: Bool {
-        guard containerSystem.mode == .cliCompatibility else { return false }
-
-        switch containerSystem.status {
-        case .notStarted, .failed, .readOnly: return true
-        case .starting, .running, .stopping: return false
-        }
-    }
-
-    private func openTerminal() {
-        guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
-
-        NSWorkspace.shared.openApplication(at: terminal, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-            guard let error else { return }
-
-            Task { @MainActor in
-                errorAlert = ErrorAlert("Terminal couldn’t be opened.", error: error)
-            }
+        .task(
+            id: SamplingTrigger(
+                isWindowVisible: isWindowVisible,
+                systemStatus: containerSystem.status,
+                lastContainerChange: containerManager.lastContainerChange
+            )
+        ) {
+            await sampleUsage()
         }
     }
 
@@ -103,17 +90,38 @@ struct DashboardStatusBar: View {
         .font(.subheadline)
     }
 
-    private func updateUsage() async {
-        guard containerSystem.isRunning else {
-            usage = .zero
+    /// Reads the containers' usage every 2 seconds while the window is visible and a container runs. The
+    /// statistics come from each container's VM, so there's nothing to ask while none runs, and nobody
+    /// to show them to while the window is hidden.
+    private func sampleUsage() async {
+        guard containerSystem.status == .running else {
+            stats = .zero
             cpuSamples = [:]
-            lastDiskReading = .distantPast
-
             return
         }
 
+        // CPU usage measured across the time the window was hidden would be an average, not what's happening.
+        guard isWindowVisible else {
+            cpuSamples = [:]
+            return
+        }
+
+        while !Task.isCancelled {
+            guard await containerManager.hasRunningContainers() else {
+                stats = .zero
+                cpuSamples = [:]
+                return
+            }
+
+            await updateUsage()
+
+            try? await Task.sleep(for: .seconds(2), tolerance: .seconds(1))
+        }
+    }
+
+    private func updateUsage() async {
         let now = Date()
-        let containers = await containerManager.resourceUsage()
+        let containers = await containerManager.stats()
 
         // Per container, so one stopping doesn't cancel out the rest; one that
         // restarted reads as zero for a reading.
@@ -121,17 +129,12 @@ struct DashboardStatusBar: View {
         var samples: [String: CPUSample] = [:]
 
         for container in containers {
-            let sample = CPUSample(
-                usageMicroseconds: container.cpuUsageMicroseconds,
-                date: now
-            )
+            let sample = CPUSample(usageMicroseconds: container.cpuUsageMicroseconds, date: now)
 
             if let previous = cpuSamples[container.id] {
                 let elapsed = now.timeIntervalSince(previous.date)
 
-                if elapsed > 0,
-                    sample.usageMicroseconds >= previous.usageMicroseconds
-                {
+                if elapsed > 0, sample.usageMicroseconds >= previous.usageMicroseconds {
                     let spent = sample.usageMicroseconds - previous.usageMicroseconds
 
                     cpuPercent += Double(spent) / 1_000_000 / elapsed * 100
@@ -143,22 +146,14 @@ struct DashboardStatusBar: View {
 
         cpuSamples = samples
 
-        // Heavier than asking the containers, so read every 30 seconds.
-        var diskUsage = usage.diskUsage
-
-        if now.timeIntervalSince(lastDiskReading) >= 30,
-            let bytes = await containerSystem.diskUsage()
-        {
-            diskUsage = Double(bytes) / 1_000_000_000
-            lastDiskReading = now
-        }
-
-        let memoryBytes = containers.reduce(UInt64(0)) { $0 + $1.memoryBytes }
-
-        usage = ResourceUsage(
-            memoryUsage: Double(memoryBytes) / 1_000_000_000,
-            cpuUsage: cpuPercent,
-            diskUsage: diskUsage
+        stats = ContainerStatsSummary(
+            memoryBytes: containers.reduce(0) { $0 + $1.memoryBytes },
+            memoryLimitBytes: containers.reduce(0) { $0 + $1.memoryLimitBytes },
+            cpuPercent: cpuPercent,
+            networkReceivedBytes: containers.reduce(0) { $0 + $1.networkReceivedBytes },
+            networkSentBytes: containers.reduce(0) { $0 + $1.networkSentBytes },
+            diskReadBytes: containers.reduce(0) { $0 + $1.diskReadBytes },
+            diskWriteBytes: containers.reduce(0) { $0 + $1.diskWriteBytes }
         )
     }
 }

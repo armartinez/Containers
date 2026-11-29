@@ -52,7 +52,7 @@ public struct ContainerConfiguration: Sendable, Codable {
             self.cpuOverhead = cpuOverhead
         }
 
-        // The CLI's defaults for what a stored configuration leaves out.
+        // Defaults for what a stored configuration leaves out.
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.cpus = try container.decodeIfPresent(Int.self, forKey: .cpus) ?? 4

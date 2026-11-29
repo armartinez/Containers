@@ -46,8 +46,6 @@ struct ContainerLogs: View {
         }
     }
 
-    @Environment(ContainerSystem.self) private var containerSystem
-
     @State private var source: Source = .output
     /// Lags `source` until the new log is read, so the empty message never names the wrong log.
     @State private var shownSource: Source = .output
@@ -192,15 +190,14 @@ struct ContainerLogs: View {
     }
 
     private func streamLogs() async {
-        let containerDir = UserDefaults.systemDataRoot
+        let containerDir = UserDefaults.applicationDataRoot
             .appendingPathComponent("containers")
             .appendingPathComponent(containerID)
 
         let logFile = containerDir.appendingPathComponent(source.filename)
 
-        // Made here so it can be followed from the start, but not in the CLI's folder, which is the
-        // CLI's to write in.
-        if !FileManager.default.fileExists(atPath: logFile.path), !containerSystem.isReadOnly {
+        // Made here so it can be followed from the start.
+        if !FileManager.default.fileExists(atPath: logFile.path) {
             FileManager.default.createFile(atPath: logFile.path, contents: nil)
         }
 

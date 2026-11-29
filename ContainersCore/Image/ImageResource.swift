@@ -9,7 +9,11 @@ import Containerization
 import ContainerizationOCI
 import Foundation
 
-public struct ImageResource: Codable, Sendable {
+/// An image, with the platform variants that were read for it.
+public struct ImageResource: ManagedResource, Codable {
+    /// The creation date of an image that doesn't record one.
+    public static let unknownCreationDate = Date(timeIntervalSince1970: 0)
+
     public let configuration: ImageConfiguration
     public let variants: [Variant]
 
@@ -23,6 +27,21 @@ public struct ImageResource: Codable, Sendable {
 
     public var creationDate: Date {
         configuration.creationDate
+    }
+
+    /// The image's labels, from its index's annotations. Empty where any of them isn't valid.
+    public var labels: ResourceLabels {
+        (try? ResourceLabels(configuration.descriptor.annotations ?? [:])) ?? ResourceLabels()
+    }
+
+    /// The reference and descriptor the image service knows the image by.
+    public var imageDescription: ImageDescription {
+        ImageDescription(reference: name, descriptor: configuration.descriptor)
+    }
+
+    /// The variant for a platform, if it was read.
+    public func variant(for platform: Platform) -> Variant? {
+        variants.first { $0.platform == platform }
     }
 
     public struct Variant: Codable, Sendable {

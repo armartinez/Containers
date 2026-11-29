@@ -38,7 +38,7 @@ struct CreateNetworkView: View {
     var body: some View {
         CreateView(
             title: "Create New Network",
-            error: $errorAlert,
+            errorAlert: $errorAlert,
             isProcessing: isCreating,
             progressTitle: "Creating network…",
             width: 550,

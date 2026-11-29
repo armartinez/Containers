@@ -106,7 +106,7 @@ extension DashboardToolbarController: NSSearchFieldDelegate {
         onSearch(searchText)
     }
 
-    /// Return turns the text into a token where the section supports it, as in Console.
+    /// Return turns the text into a token where the section supports it.
     func control(
         _ control: NSControl,
         textView: NSTextView,

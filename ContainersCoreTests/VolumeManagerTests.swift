@@ -60,10 +60,10 @@ struct VolumeManagerTests {
         )
 
         #expect(volume.name == volumeName)
-        #expect(volume.driver == "local")
-        #expect(volume.format == "ext4")
-        #expect(volume.source.hasSuffix("volume.img"))
-        #expect(volume.sizeInBytes == 1024 * 1024)
+        #expect(volume.configuration.driver == "local")
+        #expect(volume.configuration.format == "ext4")
+        #expect(volume.configuration.source.hasSuffix("volume.img"))
+        #expect(volume.configuration.sizeInBytes == 1024 * 1024)
 
         let volumes = try await volumeManager.list()
         #expect(volumes.contains(where: { $0.name == volumeName }))
@@ -84,19 +84,19 @@ struct VolumeManagerTests {
             sizeInBytes: nil
         )
 
-        #expect(volume.source.hasSuffix("volume.img"))
-        #expect(volume.sizeInBytes == VolumeStorage.defaultVolumeSizeBytes)
+        #expect(volume.configuration.source.hasSuffix("volume.img"))
+        #expect(volume.configuration.sizeInBytes == VolumeStorage.defaultVolumeSizeBytes)
 
         let volumes = try await volumeManager.list()
         #expect(
-            volumes.first(where: { $0.name == volumeName })?.sizeInBytes
+            volumes.first(where: { $0.name == volumeName })?.configuration.sizeInBytes
                 == VolumeStorage.defaultVolumeSizeBytes
         )
     }
 
-    @Test("Size and journal come from the driver options, as the CLI reads them")
+    @Test("Size and journal come from the driver options")
     @MainActor
-    func createWithCLIDriverOptions() async throws {
+    func createWithDriverOptions() async throws {
         let (_, containerSystem) = try await setupTestSystem()
 
         let volumeManager = VolumeManager(testSystem: containerSystem)
@@ -108,12 +108,12 @@ struct VolumeManagerTests {
             sizeInBytes: nil
         )
 
-        #expect(volume.sizeInBytes == 2 * 1024 * 1024)
-        #expect(volume.options["size"] == "2m")
-        #expect(volume.options["journal"] == "writeback")
+        #expect(volume.configuration.sizeInBytes == 2 * 1024 * 1024)
+        #expect(volume.configuration.options["size"] == "2m")
+        #expect(volume.configuration.options["journal"] == "writeback")
     }
 
-    @Test("A size given directly is kept in the options, as the CLI keeps --size")
+    @Test("A size given directly is kept in the options")
     @MainActor
     func createKeepsSizeInOptions() async throws {
         let (_, containerSystem) = try await setupTestSystem()
@@ -122,21 +122,21 @@ struct VolumeManagerTests {
 
         let volume = try await volumeManager.create(name: "test-volume-\(UUID().uuidString)", labels: [], options: [], sizeInBytes: 1024 * 1024)
 
-        #expect(volume.options["size"] == "1048576")
+        #expect(volume.configuration.options["size"] == "1048576")
     }
 
-    @Test("Sizes and journals are read as the CLI reads them")
-    func parsesCLIOptions() throws {
-        #expect(try DefaultVolumeService.parseSize("512m") == 512 * 1024 * 1024)
-        #expect(try DefaultVolumeService.parseSize("10GiB") == 10 * 1024 * 1024 * 1024)
-        #expect(try DefaultVolumeService.parseSize("1048576") == 1024 * 1024)
-        #expect(throws: VolumeError.self) { try DefaultVolumeService.parseSize("1k") }
-        #expect(throws: VolumeError.self) { try DefaultVolumeService.parseSize("10x") }
+    @Test("Reads sizes and journals from the driver options")
+    func parsesDriverOptions() throws {
+        #expect(try VolumeService.parseSize("512m") == 512 * 1024 * 1024)
+        #expect(try VolumeService.parseSize("10GiB") == 10 * 1024 * 1024 * 1024)
+        #expect(try VolumeService.parseSize("1048576") == 1024 * 1024)
+        #expect(throws: VolumeError.self) { try VolumeService.parseSize("1k") }
+        #expect(throws: VolumeError.self) { try VolumeService.parseSize("10x") }
 
-        let journal = try DefaultVolumeService.parseJournal("journal:4m")
+        let journal = try VolumeService.parseJournal("journal:4m")
         #expect(journal.defaultMode == .journal)
         #expect(journal.size == 4 * 1024 * 1024)
-        #expect(throws: VolumeError.self) { try DefaultVolumeService.parseJournal("fast") }
+        #expect(throws: VolumeError.self) { try VolumeService.parseJournal("fast") }
     }
 
     @Test("Invalid name throws")

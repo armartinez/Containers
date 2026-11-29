@@ -69,12 +69,6 @@ struct MenuBarItem: View {
                     if systemActions.isAskingForKernel {
                         openWindow(id: ContainersApp.dashboardWindowID)
                     }
-                } catch  where error.underlying is SystemActions.CLIRunningError {
-                    let alert = NSAlert()
-                    alert.alertStyle = .warning
-                    alert.messageText = error.title
-                    alert.informativeText = error.underlying.localizedDescription
-                    alert.runModal()
                 } catch {
                     // Shown in the dashboard, where the system can be looked at.
                     openWindow(id: ContainersApp.dashboardWindowID)

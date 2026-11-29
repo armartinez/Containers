@@ -23,13 +23,6 @@ public final class VolumeManager {
 
     private let logger: Logger
 
-    /// The time the container CLI last made or removed a volume, while the system is read-only.
-    ///
-    /// Observe this property to refresh a list of volumes.
-    public var lastSharedVolumeChange: Date {
-        containerSystem.lastSharedVolumeChange
-    }
-
     /// Creates a manager for the shared container system.
     public init() {
         self.containerSystem = ContainerSystem.shared
@@ -62,7 +55,7 @@ public final class VolumeManager {
     ///   - options: Driver options for the volume.
     ///   - sizeInBytes: The volume's size, or `nil` for the default size.
     /// - Returns: The new volume.
-    /// - Throws: ``ContainerCLIError/apiServerRunning`` while the system is read-only, or an error if the name isn't valid, a volume with that name exists, or the
+    /// - Throws: An error if the name isn't valid, a volume with that name exists, or the
     ///   volume can't be created.
     @discardableResult
     public func create(
@@ -70,8 +63,8 @@ public final class VolumeManager {
         labels: [KeyValue],
         options: [KeyValue],
         sizeInBytes: UInt64?
-    ) async throws -> Volume {
-        let volume = try await containerSystem.volumeService.create(
+    ) async throws -> VolumeResource {
+        let configuration = try await containerSystem.volumeService.create(
             name: name,
             labels: labels.reduce(into: [:]) { $0[$1.key] = $1.value },
             options: options.reduce(into: [:]) { $0[$1.key] = $1.value },
@@ -80,22 +73,19 @@ public final class VolumeManager {
 
         logger.info("Created volume: \(name)")
 
-        return volume
+        return VolumeResource(configuration: configuration)
     }
 
     /// Returns every volume.
-    public func list() async throws -> [Volume] {
-        try await containerSystem.volumeService.list()
+    public func list() async throws -> [VolumeResource] {
+        try await containerSystem.volumeService.list().map(VolumeResource.init)
     }
 
-    /// Returns every volume, with whether a container uses it.
-    public func summaries() async throws -> [VolumeSummary] {
+    /// Returns the names of the volumes a container mounts.
+    public func namesInUse() async throws -> Set<String> {
         let service = try containerSystem.containerService
-        let usedVolumeNames = Set(await service.list().flatMap(\.volumeNames))
 
-        return try await containerSystem.volumeService.list().map { volume in
-            VolumeSummary(volume: volume, isInUse: usedVolumeNames.contains(volume.name))
-        }
+        return Set(await service.list().flatMap(\.volumeNames))
     }
 
     /// Deletes volumes, along with their data and any reports about them.
@@ -103,8 +93,8 @@ public final class VolumeManager {
     /// A volume that a container uses isn't deleted.
     ///
     /// - Parameter volumes: The volumes to delete.
-    /// - Throws: ``ContainerCLIError/apiServerRunning`` while the system is read-only, or an error that lists each volume that couldn't be deleted.
-    public func delete(volumes: [Volume]) async throws {
+    /// - Throws: An error that lists each volume that couldn't be deleted.
+    public func delete(volumes: [VolumeResource]) async throws {
         let volumeService = try containerSystem.volumeService
         let containerService = try containerSystem.containerService
 
@@ -124,9 +114,6 @@ public final class VolumeManager {
 
                 deleted.append(name)
                 logger.info("Deleted volume: \(name)")
-            } catch ContainerCLIError.apiServerRunning {
-                // Refused for the whole system, so for every one of them.
-                throw ContainerCLIError.apiServerRunning
             } catch {
                 logger.error("Failed to delete volume \(name): \(error)")
                 failed.append((name, error))
@@ -154,7 +141,7 @@ extension VolumeManager {
     ///   - existing: The volumes that exist, to look the name up in.
     /// - Returns: The existing or new volume.
     /// - Throws: An error if the volume can't be created.
-    public func volume(named name: String, among existing: [Volume]) async throws -> Volume {
+    public func volume(named name: String, among existing: [VolumeResource]) async throws -> VolumeResource {
         if !name.isEmpty, let match = existing.first(where: { $0.name == name }) {
             return match
         }
@@ -164,7 +151,7 @@ extension VolumeManager {
 
         if volumeName.isEmpty {
             volumeName = VolumeStorage.generateAnonymousVolumeName()
-            labels.append(.init(key: Volume.anonymousLabel))
+            labels.append(.init(key: VolumeConfiguration.anonymousLabel))
         }
 
         return try await create(name: volumeName, labels: labels, options: [], sizeInBytes: nil)

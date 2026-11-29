@@ -40,7 +40,7 @@ enum NavigationTab: String, Identifiable, Equatable {
     }
 
     /// Reports have no work of their own.
-    var activityKind: ActivityCenter.Kind? {
+    var activityKind: ResourceID.Kind? {
         switch self {
         case .containers: .container
         case .images: .image

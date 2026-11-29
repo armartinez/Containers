@@ -11,6 +11,6 @@ enum Icon {
     case asset(String)
 
     static let container = Icon.asset("container")
-    static let image = Icon.asset("image")
+    static let image = Icon.system("square.3.layers.3d")
     static let volume = Icon.asset("volume")
 }

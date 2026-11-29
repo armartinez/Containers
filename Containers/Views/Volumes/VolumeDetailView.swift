@@ -12,7 +12,8 @@ struct VolumeDetailView: View {
     @Environment(ReportManager.self) private var reportManager
     @Environment(\.openURL) private var openURL
 
-    let volume: VolumeItem
+    let volume: VolumeResource
+    let isInUse: Bool
     let toolbarController: DetailToolbarController
 
     /// Opens on what the volume is, which is what a window is opened to
@@ -78,9 +79,9 @@ struct VolumeDetailView: View {
             tabContent: { category in
                 switch category {
                 case .info:
-                    VolumeInfo(volume: volume)
+                    VolumeInfo(volume: volume, isInUse: isInUse)
                 case .inspect:
-                    VolumeInspect(volume: volume)
+                    InspectView(value: volume)
                 }
             }
         )

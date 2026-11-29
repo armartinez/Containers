@@ -9,27 +9,28 @@ import ContainerizationExtras
 import ContainersCore
 import SwiftUI
 
-/// The networks containers attach to, kept in the system's folder, where the container CLI sees them too.
+/// The networks containers attach to, kept in the system's folder.
 struct NetworksSection: View {
     @Environment(NetworkManager.self) private var networkManager
     @Environment(ContainerSystem.self) private var containerSystem
 
-    @State private var networks: [NetworkConfiguration] = []
+    @State private var networks: [NetworkResource] = []
     @State private var isCreating = false
     @State private var errorAlert: ErrorAlert?
 
-    /// Beside the CLI's running API server, its networks are its own to change.
     private var canChange: Bool {
-        containerSystem.isRunning && !containerSystem.isReadOnly
+        containerSystem.isRunning
     }
 
     var body: some View {
         SettingsSection {
             NetworksHeader {
-                Button("Create Network…") {
-                    isCreating = true
+                if NetworkManager.supportsCustomNetworks {
+                    Button("Create Network…") {
+                        isCreating = true
+                    }
+                    .disabled(!canChange)
                 }
-                .disabled(!canChange)
             }
 
             if !containerSystem.isRunning {
@@ -49,7 +50,7 @@ struct NetworksSection: View {
                 Task { await reload() }
             }
         }
-        .errorAlert($errorAlert)
+        .alert($errorAlert)
     }
 
     private func reload() async {
@@ -61,7 +62,7 @@ struct NetworksSection: View {
         networks = (try? await networkManager.networks()) ?? []
     }
 
-    private func delete(_ network: NetworkConfiguration) {
+    private func delete(_ network: NetworkResource) {
         Task {
             do {
                 try await networkManager.deleteNetwork(named: network.name)
@@ -81,9 +82,15 @@ private struct NetworksHeader<Accessory: View>: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Networks")
 
-                Text("New containers join the checked network unless you choose another. The container CLI uses these networks too.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Group {
+                    if NetworkManager.supportsCustomNetworks {
+                        Text("New containers join the checked network unless you choose another.")
+                    } else {
+                        Text("New containers run on the default network. Custom networks aren’t currently supported in Containers.")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 12)
@@ -93,10 +100,9 @@ private struct NetworksHeader<Accessory: View>: View {
     }
 }
 
-/// A network laid out as System Settings lists Wi-Fi networks: a check beside the one in use, the name, its details
-/// and a menu of what can be done with it.
+/// A network: a check beside the one in use, the name, its details and a menu of what can be done with it.
 private struct NetworkRow: View {
-    let network: NetworkConfiguration
+    let network: NetworkResource
     let canDelete: Bool
     let onDelete: () -> Void
 
@@ -111,27 +117,31 @@ private struct NetworkRow: View {
 
             Spacer(minLength: 12)
 
-            Text(network.ipv4Subnet?.description ?? "Automatic")
+            Text(network.configuration.ipv4Subnet?.description ?? "Automatic")
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
 
-            Image(systemName: network.mode == .nat ? "globe" : "desktopcomputer")
+            Image(systemName: network.configuration.mode == .nat ? "globe" : "desktopcomputer")
                 .foregroundStyle(.secondary)
                 .frame(width: 20)
-                .help(network.mode == .nat ? "Reaches the internet through your Mac" : "Reaches only your Mac and its containers")
+                .help(network.configuration.mode == .nat ? "Reaches the internet through your Mac" : "Reaches only your Mac and its containers")
 
-            Menu {
-                Button("Delete Network", role: .destructive, action: onDelete)
-                    .disabled(network.isBuiltin || !canDelete)
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.title3)
+            // Deleting is its only option, and networks are made and deleted outside the app until custom networks
+            // are supported.
+            if NetworkManager.supportsCustomNetworks {
+                Menu {
+                    Button("Delete Network", role: .destructive, action: onDelete)
+                        .disabled(network.isBuiltin || !canDelete)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.title3)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.borderless)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Network options")
             }
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Network options")
         }
     }
 }
@@ -143,6 +153,7 @@ private struct NetworkRow: View {
         try? NetworkConfiguration(name: "isolated", mode: .hostOnly),
     ]
     .compactMap { $0 }
+    .map(NetworkResource.init)
 
     SettingsSection {
         NetworksHeader {

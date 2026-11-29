@@ -10,7 +10,7 @@ import Logging
 
 /// A simple JSON-based store that persists each entity in a folder of its own.
 ///
-/// Laid out with `<id>/entity.json` under the store's folder, so a data folder can be shared with the CLI.
+/// Laid out with `<id>/entity.json` under the store's folder.
 public struct FilesystemEntityStore<T: Codable & Sendable>: Sendable {
     private static var metadataFilename: String { "entity.json" }
 

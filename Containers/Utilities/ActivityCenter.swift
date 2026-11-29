@@ -10,12 +10,25 @@ import Foundation
 import Observation
 
 /// An action the user took anywhere in the app. It executes until its
-/// work is done and the lists showing its items have read the outcome.
+/// work is done and the lists showing its resources have read the outcome.
 @Observable
 @MainActor
 final class ContainerSystemTask: Identifiable {
-    /// Can change once the work reveals it, as loading an archive does.
-    fileprivate(set) var id: String
+    /// What a task works on, which identifies it, as two tasks never work on
+    /// the same thing at once: a resource, or the archive a load reads.
+    nonisolated enum Subject: Hashable, Sendable {
+        case resource(ResourceID)
+        /// A load, which learns the image it makes only once it has read the archive.
+        case archive(URL)
+    }
+
+    nonisolated let id: Subject
+    /// What the work acts on or makes. Learned as the work goes where it
+    /// isn't known in advance, as loading an archive learns its image.
+    fileprivate(set) var target: ResourceID?
+    /// Every resource the work makes, which no other work can start on while it runs. Only work that
+    /// learns what it makes claims them, as a load that holds several images does.
+    @ObservationIgnored fileprivate var claims: Set<ResourceID> = []
     fileprivate(set) var title: String
     fileprivate(set) var error: (any Error)?
     fileprivate(set) var reportID: String?
@@ -30,13 +43,14 @@ final class ContainerSystemTask: Identifiable {
     /// for a retry begun since.
     @ObservationIgnored fileprivate var attempt = 0
 
-    fileprivate let work: (Progress) async throws -> String?
+    fileprivate let work: (Progress) async throws -> ResourceID?
 
-    let kind: ActivityCenter.Kind
+    /// The kind of resource the work acts on or makes, known even before its target is.
+    let kind: ResourceID.Kind
     let subtitle: String
     let canRetry: Bool
     let failureTitle: String
-    /// Off where the item's own state already shows the work under way.
+    /// Off where the resource's own state already shows the work under way.
     let showsProgress: Bool
 
     /// One that succeeded is dropped, so only a failure or a stop ends it.
@@ -45,23 +59,30 @@ final class ContainerSystemTask: Identifiable {
     }
 
     fileprivate init(
-        id: String,
-        kind: ActivityCenter.Kind,
+        id: Subject,
+        kind: ResourceID.Kind,
+        target: ResourceID?,
         title: String,
         subtitle: String,
         failureTitle: String,
         canRetry: Bool,
         showsProgress: Bool,
-        work: @escaping (Progress) async throws -> String?
+        work: @escaping (Progress) async throws -> ResourceID?
     ) {
         self.id = id
         self.kind = kind
+        self.target = target
         self.title = title
         self.subtitle = subtitle
         self.failureTitle = failureTitle
         self.canRetry = canRetry
         self.showsProgress = showsProgress
         self.work = work
+    }
+
+    /// Whether the work acts on or makes `target`.
+    fileprivate func covers(_ target: ResourceID) -> Bool {
+        self.target == target || claims.contains(target)
     }
 
     fileprivate func reportKind(for error: any Error) -> Report.Kind {
@@ -75,20 +96,23 @@ final class ContainerSystemTask: Identifiable {
     }
 }
 
+/// Work refused because other work on the same resource is under way.
+struct WorkUnderWayError: LocalizedError {
+    let target: ResourceID
+
+    var errorDescription: String? {
+        "“\(target.name)” is being changed by other work. Try again once it has finished."
+    }
+}
+
 @Observable
 @MainActor
 final class ActivityCenter {
-    enum Kind: Hashable {
-        case image
-        case container
-        case volume
-    }
-
     private(set) var tasks: [ContainerSystemTask] = []
 
     /// The lists on screen, so a task can wait for them to read its
     /// outcome before it stops executing.
-    @ObservationIgnored private var listReloaders: [Kind: [UUID: () async -> Void]] = [:]
+    @ObservationIgnored private var listReloaders: [ResourceID.Kind: [UUID: () async -> Void]] = [:]
 
     private let reportManager: ReportManager
 
@@ -96,49 +120,84 @@ final class ActivityCenter {
         self.reportManager = reportManager
     }
 
-    func tasks(ofKind kind: Kind) -> [ContainerSystemTask] {
+    func tasks(ofKind kind: ResourceID.Kind) -> [ContainerSystemTask] {
         tasks.filter { $0.kind == kind && !isSpent($0) }
     }
 
-    /// Does nothing if the same work is already under way. `work` answers
-    /// with what it made, where that isn't known in advance.
+    /// Starts work on `target`, in place of work there that has ended. Does
+    /// nothing while other work on it executes, which its row already shows.
     func start(
-        id: String,
-        kind: Kind,
-        title: String,
+        on target: ResourceID,
+        title: String? = nil,
         subtitle: String = "",
         failureTitle: String,
         canRetry: Bool = true,
         showsProgress: Bool = true,
-        work: @escaping (Progress) async throws -> String?
+        work: @escaping (Progress) async throws -> Void
     ) {
-        guard !tasks.contains(where: { $0.id == id && $0.kind == kind }) else {
-            return
+        if let earlier = task(on: target) {
+            guard !earlier.isExecuting else { return }
+            drop(earlier)
         }
 
-        let task = ContainerSystemTask(
-            id: id,
-            kind: kind,
-            title: title,
-            subtitle: subtitle,
-            failureTitle: failureTitle,
-            canRetry: canRetry,
-            showsProgress: showsProgress,
-            work: work
+        add(
+            ContainerSystemTask(
+                id: .resource(target),
+                kind: target.kind,
+                target: target,
+                title: title ?? target.name,
+                subtitle: subtitle,
+                failureTitle: failureTitle,
+                canRetry: canRetry,
+                showsProgress: showsProgress
+            ) { progress in
+                try await work(progress)
+                return nil
+            }
         )
-
-        tasks.append(task)
-        run(task)
     }
 
-    func stop(_ id: String) {
+    /// Starts work that makes a resource of `kind` from `archive`, which it
+    /// learns only as it goes and `work` answers with. Does nothing while
+    /// other work on the archive executes.
+    func start(
+        making kind: ResourceID.Kind,
+        from archive: URL,
+        title: String? = nil,
+        subtitle: String = "",
+        failureTitle: String,
+        canRetry: Bool = true,
+        showsProgress: Bool = true,
+        work: @escaping (Progress) async throws -> ResourceID?
+    ) {
+        if let earlier = task(.archive(archive)) {
+            guard !earlier.isExecuting else { return }
+            drop(earlier)
+        }
+
+        add(
+            ContainerSystemTask(
+                id: .archive(archive),
+                kind: kind,
+                target: nil,
+                title: title ?? archive.lastPathComponent,
+                subtitle: subtitle,
+                failureTitle: failureTitle,
+                canRetry: canRetry,
+                showsProgress: showsProgress,
+                work: work
+            )
+        )
+    }
+
+    func stop(_ id: ContainerSystemTask.ID) {
         guard let task = task(id), task.isExecuting else { return }
 
         task.isStopped = true
         task.execution?.cancel()
     }
 
-    func retry(_ id: String) {
+    func retry(_ id: ContainerSystemTask.ID) {
         guard let task = task(id), task.canRetry,
             !task.isExecuting
         else {
@@ -152,46 +211,51 @@ final class ActivityCenter {
         run(task)
     }
 
-    func run(
-        on id: String,
-        kind: Kind,
-        subtitle: String = "",
-        failureTitle: String,
-        showsProgress: Bool = true,
-        work: @escaping () async throws -> Void
-    ) {
-        if let earlier = task(id), !earlier.isExecuting {
-            drop(earlier)
+    func isWorking(on target: ResourceID) -> Bool {
+        task(on: target)?.isExecuting == true
+    }
+
+    /// Claims `targets` for the work on `subject`, which learns what it will make before it makes it, as a
+    /// load does once it has read the archive. From then on, no other work starts on them, and the work's
+    /// row becomes the first one's.
+    ///
+    /// - Parameters:
+    ///   - targets: What the work will make.
+    ///   - subject: The work's subject.
+    /// - Throws: ``WorkUnderWayError`` if other work on any of them executes, which the work should fail with
+    ///   before it makes anything.
+    func claim(_ targets: [ResourceID], forWorkOn subject: ContainerSystemTask.Subject) throws {
+        guard let task = task(subject), task.isExecuting else { return }
+
+        let others = tasks.filter { other in other !== task && targets.contains(where: other.covers) }
+
+        if let busy = others.first(where: \.isExecuting), let target = targets.first(where: busy.covers) {
+            throw WorkUnderWayError(target: target)
         }
 
-        start(
-            id: id,
-            kind: kind,
-            title: id,
-            subtitle: subtitle,
-            failureTitle: failureTitle,
-            showsProgress: showsProgress
-        ) { _ in
-            try await work()
-            return nil
+        // Work on them that has ended goes, as starting work on a resource replaces it.
+        for other in others {
+            drop(other)
+        }
+
+        task.claims = Set(targets)
+
+        if task.target == nil {
+            task.target = targets.first
         }
     }
 
-    func isWorking(on id: String) -> Bool {
-        tasks.contains { $0.id == id && $0.isExecuting }
-    }
-
-    /// Registers a list on screen that shows items of `kind`. Remove it
+    /// Registers a list on screen that shows resources of `kind`. Remove it
     /// with `removeListReloader(_:ofKind:)` once the list goes.
-    func addListReloader(_ id: UUID, ofKind kind: Kind, reload: @escaping () async -> Void) {
+    func addListReloader(_ id: UUID, ofKind kind: ResourceID.Kind, reload: @escaping () async -> Void) {
         listReloaders[kind, default: [:]][id] = reload
     }
 
-    func removeListReloader(_ id: UUID, ofKind kind: Kind) {
+    func removeListReloader(_ id: UUID, ofKind kind: ResourceID.Kind) {
         listReloaders[kind]?[id] = nil
     }
 
-    func remove(_ id: String) {
+    func remove(_ id: ContainerSystemTask.ID) {
         guard let task = task(id) else { return }
 
         task.execution?.cancel()
@@ -213,8 +277,18 @@ final class ActivityCenter {
         return reportManager.isRead(id: reportID)
     }
 
-    private func task(_ id: String) -> ContainerSystemTask? {
+    private func task(_ id: ContainerSystemTask.ID) -> ContainerSystemTask? {
         tasks.first { $0.id == id }
+    }
+
+    /// There is only ever one, as work doesn't start on a target while other work on it executes.
+    private func task(on target: ResourceID) -> ContainerSystemTask? {
+        tasks.first { $0.covers(target) }
+    }
+
+    private func add(_ task: ContainerSystemTask) {
+        tasks.append(task)
+        run(task)
     }
 
     private func run(_ task: ContainerSystemTask) {
@@ -232,9 +306,9 @@ final class ActivityCenter {
 
                 guard task.attempt == attempt else { return }
 
-                if let made, made != task.id {
-                    task.id = made
-                    task.title = made
+                if let made, made != task.target {
+                    task.target = made
+                    task.title = made.name
                 }
 
                 await self?.reloadLists(ofKind: task.kind)
@@ -243,7 +317,7 @@ final class ActivityCenter {
             } catch {
                 guard task.attempt == attempt, !task.isStopped else { return }
 
-                // A failed action can still have changed its item.
+                // A failed action can still have changed its resource.
                 await self?.reloadLists(ofKind: task.kind)
 
                 guard task.attempt == attempt, !task.isStopped else { return }
@@ -266,7 +340,7 @@ final class ActivityCenter {
     /// A list that isn't on screen reads everything again when it appears.
     /// Unstructured, so stopping the task can't cancel a list's load
     /// and have it report a failure.
-    private func reloadLists(ofKind kind: Kind) async {
+    private func reloadLists(ofKind kind: ResourceID.Kind) async {
         let reloaders = listReloaders[kind, default: [:]].values
 
         await Task {
@@ -281,48 +355,46 @@ final class ActivityCenter {
     }
 }
 
-// MARK: - Rows
+// MARK: - Entries
 
 extension ActivityCenter {
-    /// Attaches each row's work, or else an unread failure reported under the
-    /// name `reportName` gives it, where it gives one.
+    /// Entries for `resources`, each with the work under way on it, or else
+    /// the unread failure reported about it where `showsReport` allows.
     ///
-    /// Given `pendingRow`, work of `kind` with no row yet gets one, keyed by
-    /// the item it will make, so it becomes that item's row in place.
-    func marked<Row: TaskRow>(
-        _ rows: [Row],
-        ofKind kind: Kind,
-        reportName: (Row) -> String?,
+    /// With `includesPending`, work of `kind` with no entry yet gets one, keyed
+    /// by what it will make, so it becomes that resource's entry in place.
+    func entries<Resource: ResourceIdentifiable>(
+        for resources: [Resource],
+        ofKind kind: ResourceID.Kind,
         reportKinds: Set<Report.Kind>,
-        pendingRow: ((ContainerSystemTask.Snapshot) -> Row)? = nil
-    ) -> [Row] {
+        showsReport: (Resource) -> Bool = { _ in true },
+        isInUse: (Resource) -> Bool = { _ in false },
+        includesPending: Bool = false
+    ) -> [ResourceEntry<Resource>] {
         let working = tasks(ofKind: kind)
+        let entries = resources.map { resource in
+            var entry = ResourceEntry(resource, isInUse: isInUse(resource))
 
-        let marked = rows.map { row in
-            var row = row
-
-            if let task = working.first(where: { $0.id == row.id }) {
-                row.task = ContainerSystemTask.Snapshot(task)
-            } else if let name = reportName(row),
-                let report = reportManager.latestReport(named: name, ofKind: reportKinds),
+            if let task = working.first(where: { $0.target == resource.resourceID }) {
+                entry.task = ContainerSystemTask.Snapshot(task)
+            } else if showsReport(resource),
+                let report = reportManager.latestReport(named: resource.resourceID.name, ofKind: reportKinds),
                 !report.isRead
             {
-                // Keyed by the row: an image is reported under the reference
-                // asked for, but its row is known by the resolved one.
-                row.task = ContainerSystemTask.Snapshot(report: report, id: row.id)
+                entry.task = ContainerSystemTask.Snapshot(report: report)
             }
 
-            return row
+            return entry
         }
 
-        guard let pendingRow else { return marked }
+        guard includesPending else { return entries }
 
-        let markedIDs = Set(marked.map(\.id))
+        let shownIDs = Set(entries.map(\.id))
         let pending =
             working
-            .filter { !markedIDs.contains($0.id) }
-            .map { pendingRow(ContainerSystemTask.Snapshot($0)) }
+            .map { ResourceEntry<Resource>(pending: $0) }
+            .filter { !shownIDs.contains($0.id) }
 
-        return pending + marked
+        return pending + entries
     }
 }

@@ -25,7 +25,7 @@ public struct PublishSocket: Sendable, Codable {
     }
 }
 
-// Paths are stored as plain strings, so a data folder can be shared with the CLI.
+// Paths are stored as plain strings.
 extension PublishSocket {
     enum CodingKeys: String, CodingKey {
         case containerPath

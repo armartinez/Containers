@@ -16,11 +16,7 @@ import Testing
 private final class NeverFinishingSystem: ContainerSystem {
     private(set) var didFinish = false
 
-    init() {
-        super.init()
-    }
-
-    override func launch(appRoot: URL, readOnly: Bool, installingKernel: Bool) async throws {
+    override func launch(appRoot: URL, installingKernel: Bool) async throws {
         status = .starting
 
         defer {
@@ -33,25 +29,12 @@ private final class NeverFinishingSystem: ContainerSystem {
     }
 }
 
-/// Needs the kernel for a system of its own, as the real system does, but not to read the CLI's folder.
+/// Needs the kernel, as the real system does the first time it starts.
 @MainActor
 private final class MissingKernelSystem: ContainerSystem {
-    init(cliStatus: (@Sendable () async throws -> ContainerCLI.Status)? = nil) {
-        if let cliStatus {
-            super.init(cliStatus: cliStatus)
-        } else {
-            super.init()
-        }
-    }
-
-    override func launch(appRoot: URL, readOnly: Bool, installingKernel: Bool) async throws {
-        guard readOnly else {
-            startupError = ContainerSystem.SetupError.kernelInstallNotConfirmed
-            throw ContainerSystem.SetupError.kernelInstallNotConfirmed
-        }
-
-        startupError = nil
-        status = .readOnly
+    override func launch(appRoot: URL, installingKernel: Bool) async throws {
+        startupError = ContainerSystem.SetupError.kernelInstallNotConfirmed
+        throw ContainerSystem.SetupError.kernelInstallNotConfirmed
     }
 }
 
@@ -157,7 +140,7 @@ struct ContainerSystemTests {
         defer { directory.remove() }
 
         let containerSystem = MockContainerSystem()
-        try await containerSystem.launch(appRoot: directory.url, readOnly: false, installingKernel: false)
+        try await containerSystem.launch(appRoot: directory.url, installingKernel: false)
 
         await #expect(throws: ContainerSystem.SetupError.kernelInstallNotConfirmed) {
             try await containerSystem.installPrerequisites(installingKernel: false)
@@ -179,15 +162,12 @@ struct ContainerSystemTests {
         #expect(containerSystem.needsKernelConfirmation)
     }
 
-    @Test("A start of a system of its own stops for the kernel")
-    func stopsForKernelWhenCLIIsStopped() async throws {
+    @Test("A start stops for the kernel")
+    func stopsForKernel() async throws {
         let directory = try TemporaryDirectory()
         defer { directory.remove() }
 
-        try writeAPIServerPlist(in: directory.url)
-
         let containerSystem = MissingKernelSystem()
-        containerSystem.mode = .cliCompatibility
 
         await #expect(throws: ContainerSystem.SetupError.kernelInstallNotConfirmed) {
             try await containerSystem.start(appRoot: directory.url)
@@ -197,35 +177,6 @@ struct ContainerSystemTests {
         #expect(containerSystem.status == .notStarted)
     }
 
-    @Test("A start beside the running CLI needs no kernel, even after one stopped for it")
-    func skipsKernelWhileCLIRuns() async throws {
-        let directory = try TemporaryDirectory()
-        defer { directory.remove() }
-
-        try writeAPIServerPlist(in: directory.url)
-
-        let appRoot = directory.url
-        let containerSystem = MissingKernelSystem {
-            ContainerCLI.Status(isInstalled: true, isRunning: true, appRoot: appRoot, cliVersion: "1.6.1", apiServerVersion: "1.6.1")
-        }
-        containerSystem.mode = .cliCompatibility
-
-        // Left over from a start while the CLI was stopped.
-        containerSystem.startupError = ContainerSystem.SetupError.kernelInstallNotConfirmed
-
-        try await containerSystem.start(appRoot: appRoot)
-
-        #expect(!containerSystem.needsKernelConfirmation)
-        #expect(containerSystem.status == .readOnly)
-    }
-
-    private func writeAPIServerPlist(in folder: URL) throws {
-        let plist = folder.appending(path: "apiserver/apiserver.plist")
-
-        try FileManager.default.createDirectory(at: plist.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("<plist/>".utf8).write(to: plist)
-    }
-
     @Test("Cancel with nothing starting")
     func cancelsNothingSafely() {
         let containerSystem = NeverFinishingSystem()
@@ -233,5 +184,26 @@ struct ContainerSystemTests {
         containerSystem.cancelStart()
 
         #expect(containerSystem.status == .notStarted)
+    }
+
+    @Test("Starting removes what work the app quit or crashed during left, and keeps the folders")
+    func removesInterruptedWork() throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+
+        let leftovers = ["content/ingest/session", "snapshots/ingest/unpack", "builder/build/out.tar"]
+        let kept = "content/blobs/sha256/kept"
+
+        for path in leftovers + [kept] {
+            try directory.write("partial", to: path)
+        }
+
+        MockContainerSystem().removeInterruptedWork(appRoot: directory.url)
+
+        for folder in ContainerSystem.workFolders(in: directory.url) {
+            #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+        }
+
+        #expect(FileManager.default.fileExists(atPath: directory.appending(kept).path))
     }
 }

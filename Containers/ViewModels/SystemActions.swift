@@ -20,16 +20,13 @@ final class SystemActions {
         case quit
     }
 
-    /// The container CLI runs over the system's folder, which the system can't manage until the CLI stops.
-    struct CLIRunningError: LocalizedError {
-        var errorDescription: String? {
-            "Stop it with “container system stop” first, then start the container system to manage its containers, images and volumes here."
-        }
-    }
-
     struct Failure: Error {
         let title: String
         let underlying: any Error
+
+        @MainActor var alert: ErrorAlert {
+            ErrorAlert(title, error: underlying)
+        }
     }
 
     /// The action under way, if any.
@@ -44,7 +41,6 @@ final class SystemActions {
         self.containerSystem = containerSystem
     }
 
-    /// Beside a running CLI the system only reads its folder, so the toggle offers to start it in full.
     private var isRunning: Bool {
         containerSystem.status == .running
     }
@@ -86,15 +82,6 @@ final class SystemActions {
             case .toggle where isRunning:
                 try await containerSystem.stop()
             case .toggle:
-                // With compatibility on, the CLI has to be stopped before the system can manage its folder.
-                if containerSystem.mode == .cliCompatibility, await containerSystem.cli.isRunning() {
-                    throw CLIRunningError()
-                }
-
-                if containerSystem.isReadOnly {
-                    try await containerSystem.stop()
-                }
-
                 try await startAskingForKernel()
             case .reload:
                 try await containerSystem.stop()
@@ -104,8 +91,6 @@ final class SystemActions {
                 try? await containerSystem.stop()
                 NSApplication.shared.terminate(nil)
             }
-        } catch let error as CLIRunningError {
-            throw Failure(title: "The container CLI is running.", underlying: error)
         } catch {
             throw Failure(title: title, underlying: error)
         }
@@ -113,9 +98,8 @@ final class SystemActions {
 
     /// Starts the system as the user asks, and asks about the kernel instead if it's missing.
     func startAskingForKernel() async throws {
-        // Tried every time: with compatibility on, a CLI that started since only needs its folder read.
         do {
-            try await containerSystem.start(appRoot: UserDefaults.systemDataRoot)
+            try await containerSystem.start(appRoot: UserDefaults.applicationDataRoot)
         } catch ContainerSystem.SetupError.kernelInstallNotConfirmed {}
 
         if containerSystem.needsKernelConfirmation {

@@ -35,21 +35,21 @@ public struct Builder: Sendable {
     let group: EventLoopGroup
     let builderShimSocket: FileHandle
     let clientTask: Task<Void, any Swift.Error>
-    let imageService: any ImageService
+    let imageService: ImageService
 
     private let logger: Logger
 
     init(
         socket: FileHandle,
         group: EventLoopGroup,
-        imageService: any ImageService
+        imageService: ImageService
     ) async throws {
         try socket.setSendBufSize(4 << 20)
         try socket.setRecvBufSize(2 << 20)
 
         // An already-connected socket gives grpc-swift no address to derive an `:authority` from, and newer
         // gRPC-Go shims reject requests without one (grpc-go #9365). The shim doesn't route on it, so any
-        // host name does; this is the CLI's.
+        // host name does.
         var config = HTTP2ClientTransport.WrappedChannel.Config.defaults
         config.http2.authority = Self.builderContainerId
 

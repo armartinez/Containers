@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// Asks what to call a search being saved, as Console asks: one field, and nothing to save until it has a name.
+/// Asks what to call a search being saved: one field, and nothing to save until it has a name.
 struct SaveSearchSheet: View {
     let onSave: (String) -> Void
 

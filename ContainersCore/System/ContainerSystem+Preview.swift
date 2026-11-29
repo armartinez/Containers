@@ -9,7 +9,7 @@
 
 #if DEBUG
 extension ContainerSystem {
-    /// A container system that is never started, with a container CLI that is installed and stopped.
+    /// A container system that is never started.
     public static let preview = ContainerSystem()
 }
 

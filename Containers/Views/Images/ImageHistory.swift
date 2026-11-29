@@ -18,7 +18,6 @@ struct ImageHistory: View {
 
     @SwiftUI.State private var layers: [LayerInfo] = []
     @SwiftUI.State private var isLoading = true
-    @SwiftUI.State private var errorAlert: ErrorAlert?
 
     struct LayerInfo: Identifiable {
         let id = UUID()
@@ -41,7 +40,7 @@ struct ImageHistory: View {
         Group {
             if !isLoading, layers.isEmpty {
                 VStack(spacing: 16) {
-                    Image(systemName: "square.stack.3d.up.slash")
+                    Image(systemName: "square.3.layers.3d.slash")
                         .font(.system(size: 48))
                         .foregroundStyle(.tertiary)
                     Text("No Layers Found")
@@ -81,7 +80,6 @@ struct ImageHistory: View {
         .contentUnbounded()
         .contentReady(!isLoading)
         .task(loadLayers)
-        .errorAlert($errorAlert)
     }
 
     private func layerRow(layer: LayerInfo, index: Int) -> some View {
@@ -176,10 +174,7 @@ struct ImageHistory: View {
             }
 
         } catch {
-            self.errorAlert = ErrorAlert(
-                "The image history couldn’t be loaded.",
-                error: error
-            )
+            // The empty state already says the layers couldn’t be retrieved.
             self.layers = []
         }
     }

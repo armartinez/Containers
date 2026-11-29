@@ -206,4 +206,23 @@ struct KernelServiceTests {
             _ = try await service.getDefaultKernel(platform: .current)
         }
     }
+
+    @Test("Checks a kernel archive against its digest")
+    func verifiesKernelDigest() throws {
+        let directory = try TemporaryDirectory()
+        defer { directory.remove() }
+
+        let archive = directory.url.appending(path: "kernel.tar.zst")
+        try Data("hello".utf8).write(to: archive)
+
+        try KernelService.verifyDigest(of: archive, expected: "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+        try KernelService.verifyDigest(of: archive, expected: "SHA256:2CF24DBA5FB0A30E26E83B2AC5B9E29E1B161E5C1FA7425E73043362938B9824")
+
+        #expect(throws: (any Error).self) {
+            try KernelService.verifyDigest(of: archive, expected: "sha256:\(String(repeating: "0", count: 64))")
+        }
+        #expect(throws: (any Error).self) {
+            try KernelService.verifyDigest(of: archive, expected: "md5:5d41402abc4b2a76b9719d911017c592")
+        }
+    }
 }

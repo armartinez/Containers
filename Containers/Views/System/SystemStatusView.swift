@@ -23,7 +23,7 @@ struct SystemStatusView: View {
             failedView
         case .notStarted:
             stoppedView
-        case .running, .readOnly:
+        case .running:
             EmptyView()
         }
     }
@@ -50,7 +50,7 @@ struct SystemStatusView: View {
                 .fixedSize()
         } description: {
             if let error = containerSystem.startupError {
-                Text((error as? ContainerCLIError)?.message ?? error.localizedDescription)
+                Text(isFixedInSettings ? "\(error.localizedDescription) Choose another storage location in Settings." : error.localizedDescription)
             }
         } actions: {
             if isFixedInSettings {
@@ -64,7 +64,7 @@ struct SystemStatusView: View {
     }
 
     private var isFixedInSettings: Bool {
-        (containerSystem.startupError as? ContainerCLIError)?.isFixedInSettings ?? false
+        containerSystem.startupError is ContainerSystem.AppRootError
     }
 
     private var stoppedView: some View {

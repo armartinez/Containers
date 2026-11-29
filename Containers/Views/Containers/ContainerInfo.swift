@@ -11,20 +11,20 @@ import ContainersCore
 import SwiftUI
 
 struct ContainerInfo: View {
-    let snapshot: ContainerSnapshot
+    let container: ManagedContainer
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             InfoSection {
-                InfoRow(label: "ID", value: snapshot.id)
+                InfoRow(label: "ID", value: container.id)
                 InfoRow(
                     label: "Image",
-                    value: snapshot.configuration.image.reference
+                    value: container.configuration.image.reference
                 )
                 InfoRow(label: "OS", value: osSummary)
                 InfoRow(
                     label: "Arch",
-                    value: snapshot.configuration.platform.architecture
+                    value: container.configuration.platform.architecture
                 )
 
                 if let commandSummary {
@@ -41,22 +41,22 @@ struct ContainerInfo: View {
 
                 InfoRow(
                     label: "Root Filesystem",
-                    value: snapshot.configuration.readOnly
+                    value: container.configuration.readOnly
                         ? "Read-only" : "Read-write"
                 )
                 InfoRow(
                     label: "Virtualization",
-                    value: snapshot.configuration.virtualization
+                    value: container.configuration.virtualization
                         ? "Enabled" : "Disabled"
                 )
                 InfoRow(
                     label: "SSH Agent",
-                    value: snapshot.configuration.ssh
+                    value: container.configuration.ssh
                         ? "Forwarded" : "Not forwarded"
                 )
             }
 
-            if !snapshot.configuration.labels.isEmpty {
+            if !container.configuration.labels.isEmpty {
                 InfoSection {
                     ForEach(sortedLabels, id: \.key) { label in
                         InfoRow(label: label.key, value: label.value)
@@ -69,17 +69,17 @@ struct ContainerInfo: View {
     }
 
     private var sortedLabels: [(key: String, value: String)] {
-        snapshot.configuration.labels.sorted {
+        container.configuration.labels.sorted {
             $0.key.localizedStandardCompare($1.key) == .orderedAscending
         }
     }
 
     private var osSummary: String {
-        snapshot.configuration.platform.os.localizedCapitalized
+        container.configuration.platform.os.localizedCapitalized
     }
 
     private var commandSummary: String? {
-        let process = snapshot.configuration.initProcess
+        let process = container.configuration.initProcess
         let executable = process.executable.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
@@ -94,8 +94,8 @@ struct ContainerInfo: View {
     }
 
     private var portsSummary: String? {
-        let ports = snapshot.configuration.publishedPorts.map(\.description)
-        let sockets = snapshot.configuration.publishedSockets.map {
+        let ports = container.configuration.publishedPorts.map(\.description)
+        let sockets = container.configuration.publishedSockets.map {
             "\($0.hostPath) -> \($0.containerPath)"
         }
 
@@ -103,7 +103,7 @@ struct ContainerInfo: View {
     }
 
     private var startedAtSummary: String? {
-        guard let startedDate = snapshot.startedDate else {
+        guard let startedDate = container.status.startedDate else {
             return nil
         }
 

@@ -9,7 +9,7 @@ import ContainersCore
 import SwiftUI
 
 struct ImageInspect: View {
-    let image: ImageItem
+    let image: ContainersCore.ImageResource
 
     @Environment(ImageManager.self) private var imageManager
 

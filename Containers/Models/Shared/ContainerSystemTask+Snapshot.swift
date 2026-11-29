@@ -21,16 +21,18 @@ extension ContainerSystemTask {
             case report(Report)
         }
 
-        let id: String
+        /// Nil for a failure read back from a report, which has no task left.
+        let taskID: ContainerSystemTask.ID?
+        /// What the work acts on or makes, where that's known.
+        let target: ResourceID?
         let title: String
         let subtitle: String
         let phase: Phase
         let source: Source
 
-        /// `id` can differ from `report.name`: an image is reported under the
-        /// reference asked for, but its row is known by the resolved one.
-        init(report: Report, id: String? = nil) {
-            self.id = id ?? report.name
+        init(report: Report) {
+            self.taskID = nil
+            self.target = nil
             self.title = report.name
             self.subtitle = ""
             self.phase = .failed(reportID: report.id)
@@ -39,7 +41,8 @@ extension ContainerSystemTask {
 
         @MainActor
         init(_ task: ContainerSystemTask) {
-            self.id = task.id
+            self.taskID = task.id
+            self.target = task.target
             self.title = task.title
             self.subtitle = task.subtitle
             self.source = .work(task)
@@ -69,13 +72,14 @@ extension ContainerSystemTask {
         }
 
         static func == (lhs: Snapshot, rhs: Snapshot) -> Bool {
-            lhs.id == rhs.id && lhs.title == rhs.title
+            lhs.taskID == rhs.taskID && lhs.target == rhs.target && lhs.title == rhs.title
                 && lhs.subtitle == rhs.subtitle && lhs.phase == rhs.phase
                 && lhs.source.isSame(as: rhs.source)
         }
 
         func hash(into hasher: inout Hasher) {
-            hasher.combine(id)
+            hasher.combine(taskID)
+            hasher.combine(target)
             hasher.combine(phase)
         }
     }
@@ -85,26 +89,21 @@ extension ContainerSystemTask {
 extension ContainerSystemTask.Snapshot {
     var canRetry: Bool {
         guard case .work(let task) = source else { return false }
-
         return task.canRetry
     }
 
     var failureTitle: String? {
         switch source {
-        case .work(let task): failure(of: task)?.title
+        case .work(let task): task.error.map { _ in task.failureTitle }
         case .report(let report): report.message
         }
     }
 
     var failureMessage: String? {
         switch source {
-        case .work(let task): failure(of: task)?.message
+        case .work(let task): task.error?.alertMessage
         case .report(let report): report.message
         }
-    }
-
-    private func failure(of task: ContainerSystemTask) -> ErrorAlert? {
-        task.error.map { ErrorAlert(task.failureTitle, error: $0) }
     }
 
     /// A failure or a stop always shows, so it can be read or run again.

@@ -12,8 +12,8 @@ import UniformTypeIdentifiers
 
 struct BuildDockerfileView: View {
     let defaultFileDialogDirectory: URL?
+    let onSelection: () -> Void
 
-    @Binding var error: ErrorAlert?
     @Binding var contextDirectory: URL?
     @Binding var dockerFile: URL?
     @Binding var buildTag: String
@@ -30,7 +30,7 @@ struct BuildDockerfileView: View {
                     placeholder: "None",
                     allowedContentTypes: [.item],
                     defaultDirectory: defaultFileDialogDirectory,
-                    onSelection: { error = nil }
+                    onSelection: onSelection
                 )
             }
             .onChange(of: dockerFile) { oldDockerFile, _ in
@@ -48,7 +48,7 @@ struct BuildDockerfileView: View {
                     placeholder: "None",
                     choosesDirectories: true,
                     defaultDirectory: dockerFileDirectory ?? defaultFileDialogDirectory,
-                    onSelection: { error = nil }
+                    onSelection: onSelection
                 )
             }
             .onChange(

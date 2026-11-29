@@ -25,12 +25,6 @@ public final class ReportManager {
         containerSystem.reports
     }
 
-    /// Whether reports are kept. They aren't while the system is read-only, since the folder is the
-    /// container CLI's to write in.
-    public var isAvailable: Bool {
-        !containerSystem.isReadOnly
-    }
-
     /// Creates a manager for the shared container system.
     public init() {
         self.containerSystem = ContainerSystem.shared
@@ -67,8 +61,6 @@ public final class ReportManager {
         error: any Error,
         startedAt: Date? = nil
     ) async -> Report? {
-        guard isAvailable else { return nil }
-
         do {
             return try await containerSystem.reportService
                 .record(
@@ -178,8 +170,6 @@ public final class ReportManager {
     }
 
     private func service() -> ReportService? {
-        guard isAvailable else { return nil }
-
         do {
             return try containerSystem.reportService
         } catch {

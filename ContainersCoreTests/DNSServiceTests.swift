@@ -16,7 +16,7 @@ import Testing
 
 @Suite("DNS service")
 struct DNSServiceTests {
-    private func snapshot(id: String, hostname: String, address: String, aliases: [String] = [], status: ContainerStatus = .running) throws
+    private func snapshot(id: String, hostname: String, address: String, aliases: [String] = [], status: RuntimeStatus = .running) throws
         -> ContainerSnapshot
     {
         var configuration = ContainerConfiguration(

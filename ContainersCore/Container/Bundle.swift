@@ -27,16 +27,6 @@ public struct Bundle: Sendable {
     private static let optionsFilename = "options.json"
     private static let stateFilename = "state.json"
     private static let bootLogFilename = "vminitd.log"
-    private static let runtimeConfigurationFilename = "runtime-configuration.json"
-
-    /// What the CLI writes when it creates a container. The rest of the bundle is made at the first start.
-    struct RuntimeConfiguration: Codable {
-        var initialFilesystem: Filesystem
-        var kernel: Kernel
-        var containerConfiguration: ContainerConfiguration?
-        var containerRootFilesystem: Filesystem?
-        var options: ContainerCreateOptions?
-    }
 
     /// What a container carries over from one run to the next.
     public struct State: Codable, Sendable {
@@ -143,56 +133,6 @@ public struct Bundle: Sendable {
         }
 
         return bundle
-    }
-
-    var runtimeConfiguration: RuntimeConfiguration {
-        get throws {
-            try load(filename: Self.runtimeConfigurationFilename)
-        }
-    }
-
-    /// The configuration, from the CLI's runtime configuration for a container it created but never started.
-    var storedConfiguration: ContainerConfiguration {
-        get throws {
-            if let configuration = try? configuration {
-                return configuration
-            }
-
-            guard let configuration = try runtimeConfiguration.containerConfiguration else {
-                throw ContainerizationError(.notFound, message: "runtime configuration has no container configuration")
-            }
-
-            return configuration
-        }
-    }
-
-    var storedCreateOptions: ContainerCreateOptions? {
-        (try? createOptions) ?? (try? runtimeConfiguration.options)
-    }
-
-    /// Makes the rest of a bundle the CLI created but never started.
-    func completeFromRuntimeConfiguration() throws {
-        guard (try? configuration) == nil else { return }
-
-        let runtime = try runtimeConfiguration
-
-        guard let configuration = runtime.containerConfiguration else {
-            throw ContainerizationError(.notFound, message: "runtime configuration has no container configuration")
-        }
-
-        _ = try Bundle.create(
-            path: path,
-            initialFilesystem: runtime.initialFilesystem,
-            kernel: runtime.kernel,
-            containerConfiguration: configuration,
-            options: runtime.options
-        )
-
-        if let rootFsOverride = runtime.options?.rootFsOverride {
-            try setContainerRootFs(rootFsOverride)
-        } else if let rootFilesystem = runtime.containerRootFilesystem {
-            try cloneContainerRootFs(cloning: rootFilesystem, readonly: configuration.readOnly)
-        }
     }
 
     /// Point the container root filesystem at a filesystem that already sits

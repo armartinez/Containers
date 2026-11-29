@@ -16,27 +16,23 @@ import Testing
 
 @Suite("Container service")
 struct ContainerServiceTests {
-    private func makeService(in directory: TemporaryDirectory) throws -> DefaultContainerService {
+    private func makeService(in directory: TemporaryDirectory) throws -> ContainerService {
         let log = Logger(label: "tests.containers")
         let imagesRoot = directory.appending("images")
         let contentStore = try LocalContentStore(path: imagesRoot.appendingPathComponent("content"))
-        let images = try DefaultImageService(
+        let images = try ImageService(
             contentStore: contentStore,
             imageStore: try ImageStore(path: imagesRoot, contentStore: contentStore),
             snapshotsPath: imagesRoot.appendingPathComponent("snapshots"),
             log: log
         )
 
-        return try DefaultContainerService(
+        return try ContainerService(
             appRoot: directory.url,
             imageService: images,
-            networkService: DefaultNetworkService(appRoot: directory.url, log: log),
+            networkService: NetworkService(appRoot: directory.url, log: log),
             log: log
         )
-    }
-
-    private func makeReadOnlyService(in directory: TemporaryDirectory) -> ReadOnlyContainerService {
-        ReadOnlyContainerService(appRoot: directory.url, log: Logger(label: "tests.containers"))
     }
 
     /// Writes the files a container's bundle is read back from at launch.
@@ -66,8 +62,8 @@ struct ContainerServiceTests {
         try bundle.write(filename: "options.json", value: ContainerCreateOptions(autoRemove: autoRemove))
     }
 
-    @Test("A container is set up as the CLI's runtime sets it up")
-    func configuresContainerAsCLI() throws {
+    @Test("A container is set up with its sysctls, init, shared memory and DNS")
+    func configuresContainer() throws {
         var configuration = ContainerConfiguration(
             id: "web",
             image: ImageDescription(
@@ -85,7 +81,7 @@ struct ContainerServiceTests {
 
         var czConfig = LinuxContainer.Configuration()
 
-        try DefaultContainerService.configureContainer(
+        try ContainerService.configureContainer(
             czConfig: &czConfig,
             config: configuration,
             precomputedMounts: [],
@@ -104,71 +100,6 @@ struct ContainerServiceTests {
 
         let shm = try #require(czConfig.mounts.first { $0.destination == "/dev/shm" })
         #expect(shm.options.filter { $0.hasPrefix("size=") } == ["size=1048576"])
-    }
-
-    @Test("Read-only, the CLI's auto-remove containers are kept, with unknown state")
-    func readOnlyKeepsCLIContainers() async throws {
-        let directory = try TemporaryDirectory()
-        defer { directory.remove() }
-
-        try writeBundle(id: "cli-run", autoRemove: true, in: directory)
-
-        let service = makeReadOnlyService(in: directory)
-        let containers = await service.list()
-
-        #expect(containers.map(\.id) == ["cli-run"])
-        #expect(containers.first?.status == .unknown)
-        #expect(FileManager.default.fileExists(atPath: directory.appending("containers/cli-run").path))
-    }
-
-    @Test("Read-only, the containers the CLI makes are picked up")
-    func readOnlyReloadsCLIContainers() async throws {
-        let directory = try TemporaryDirectory()
-        defer { directory.remove() }
-
-        let service = makeReadOnlyService(in: directory)
-
-        try writeBundle(id: "made-by-cli", in: directory)
-        await service.reload()
-
-        #expect(await service.list().map(\.id) == ["made-by-cli"])
-    }
-
-    @Test("Lists a container the CLI created but never started")
-    func listsUnstartedCLIContainer() async throws {
-        let directory = try TemporaryDirectory()
-        defer { directory.remove() }
-
-        let path = directory.appending("containers/created-by-cli")
-        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
-
-        let kernel = try JSONDecoder().decode(
-            Kernel.self,
-            from: Data(#"{"commandLine": {"initArgs": [], "kernelArgs": []}, "path": "file:///tmp/k.bin", "platform": {"architecture": "arm64", "os": "linux"}}"#.utf8)
-        )
-        let configuration = ContainerConfiguration(
-            id: "created-by-cli",
-            image: ImageDescription(
-                reference: "docker.io/library/alpine:latest",
-                descriptor: Descriptor(mediaType: "", digest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", size: 0)
-            ),
-            process: ProcessConfiguration(executable: "/bin/sh")
-        )
-
-        try Bundle(path: path).write(
-            filename: "runtime-configuration.json",
-            value: Bundle.RuntimeConfiguration(
-                initialFilesystem: .block(source: "/tmp/init.ext4", destination: "/", options: ["ro"]),
-                kernel: kernel,
-                containerConfiguration: configuration,
-                containerRootFilesystem: nil,
-                options: nil
-            )
-        )
-
-        let service = makeReadOnlyService(in: directory)
-
-        #expect(await service.list().map(\.id) == ["created-by-cli"])
     }
 
     @Test("Empty root lists no containers")
@@ -209,8 +140,8 @@ struct ContainerServiceTests {
         #expect(!FileManager.default.fileExists(atPath: directory.appending("containers/temporary").path))
     }
 
-    @Test("Unreadable bundle is skipped")
-    func skipsUnreadableBundle() async throws {
+    @Test("An unreadable bundle, which an interrupted creation leaves, is removed")
+    func removesUnreadableBundle() async throws {
         let directory = try TemporaryDirectory()
         defer { directory.remove() }
 
@@ -220,6 +151,7 @@ struct ContainerServiceTests {
         let containers = try await makeService(in: directory).list()
 
         #expect(containers.map(\.id) == ["web"])
+        #expect(!FileManager.default.fileExists(atPath: directory.url.appendingPathComponent("containers/broken").path))
     }
 
     @Test("List filters by status, label and name")
@@ -281,6 +213,6 @@ struct ContainerServiceTests {
         await #expect(throws: ContainerizationError.self) {
             _ = try await service.exec(id: "web", arguments: ["true"])
         }
-        #expect(await service.resourceUsage().isEmpty)
+        #expect(await service.stats().isEmpty)
     }
 }

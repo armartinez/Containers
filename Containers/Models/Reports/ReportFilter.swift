@@ -60,7 +60,7 @@ struct ReportFilter: Codable, Hashable, Sendable {
         }
     }
 
-    /// How what is looked at has to compare, as Console asks it.
+    /// How what is looked at has to compare.
     enum Match: String, Codable, CaseIterable, Sendable {
         case contains
         case doesNotContain
@@ -104,7 +104,7 @@ struct ReportFilter: Codable, Hashable, Sendable {
     }
 
     /// The kind of work a tab of the bar stands for, compared the usual way,
-    /// as Console's own tabs are: no kind's name holds another's.
+    /// which is exact enough since no kind's name holds another's.
     static func kind(_ kind: Report.Kind) -> ReportFilter {
         ReportFilter(field: .kind, value: kind.title)
     }

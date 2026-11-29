@@ -33,7 +33,7 @@ enum SelectionToolbarItem: String {
 
     var symbolName: String {
         switch self {
-        case .details: "info.circle"
+        case .details: "list.bullet.below.rectangle"
         case .run, .start: "play"
         case .stop: "stop"
         case .delete: "trash"

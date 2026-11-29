@@ -2,7 +2,7 @@
 //  ContainerSystem.swift
 //  Containers
 //
-//  The container system: its mode, status and lifecycle, and the services it runs.
+//  The container system: its status and lifecycle, and the services it runs.
 //
 //  Created by Axel Martinez on 2026/02/08.
 //
@@ -21,16 +21,12 @@ import Observation
 /// needs, such as the Linux kernel, and reports it through ``setupProgress``.
 ///
 /// The services are created when the system starts and released when it stops. Managers reach them
-/// through the `…Service` properties, which throw while the system is stopped. While the system is
-/// read-only, they're the read-only variants, which refuse what would write the folder.
+/// through the `…Service` properties, which throw while the system is stopped.
 @Observable
 @MainActor
 public class ContainerSystem {
     /// The container system the app and every manager use.
     public static let shared = ContainerSystem()
-
-    /// Apple's container CLI, whose folder the system works in with ``Mode/cliCompatibility``.
-    public let cli: ContainerCLI
 
     let logger: Logger
 
@@ -39,7 +35,8 @@ public class ContainerSystem {
         return OSLogHandler(subsystem: "app.containers", category: category)
     }
 
-    private init() {
+    // Internal, so that previews and tests can make container systems of their own.
+    init() {
         _ = Self.bootstrapLogging
         var logger = Logger(label: "app.containers.system")
         #if DEBUG
@@ -48,38 +45,9 @@ public class ContainerSystem {
         logger.logLevel = .info
         #endif
         self.logger = logger
-        self.cli = ContainerCLI()
     }
 
-    #if DEBUG
-    /// Creates a container system for tests, which subclass it to provide services of their own.
-    init(
-        cliStatus: @escaping @Sendable () async throws -> ContainerCLI.Status = {
-            ContainerCLI.Status(isInstalled: true, isRunning: false, cliVersion: "1.6.1")
-        }
-    ) {
-        _ = Self.bootstrapLogging
-        var logger = Logger(label: "app.containers.system.test")
-        logger.logLevel = .debug
-        self.logger = logger
-        self.cli = ContainerCLI(status: cliStatus)
-    }
-    #endif
-
-    // MARK: - Mode
-
-    /// Whose container system the app works with.
-    public enum Mode: String, Sendable {
-        /// The app's own: it installs the Linux kernel and the init image the first time it starts,
-        /// and runs containers itself.
-        case `default`
-        /// Apple's container CLI's: the app works in the CLI's folder, managing it while the CLI's
-        /// API server is stopped and only reading it while the API server runs.
-        case cliCompatibility
-    }
-
-    /// How the container system gets what it needs to run containers, from the next start on.
-    public var mode: Mode = .default
+    // MARK: - DNS
 
     /// The resolver folder the user gave the app access to, read for the localhost domains `container system dns create`
     /// makes; it takes effect the next time the system starts.
@@ -97,9 +65,6 @@ public class ContainerSystem {
         case running
         /// The container system is stopping its containers and services.
         case stopping
-        /// The container system is running beside the container CLI's API server, in ``Mode/cliCompatibility``, and only
-        /// reads its folder: images, containers and volumes can be looked at and images saved.
-        case readOnly
         /// The last start failed. ``ContainerSystem/startupError`` describes why.
         case failed
     }
@@ -117,14 +82,10 @@ public class ContainerSystem {
         }
     }
 
-    /// Whether the container system is running, by itself or alongside the CLI, so the managers can be used.
+    /// Whether the container system is running, so the managers can be used.
     public var isRunning: Bool {
-        status == .running || status == .readOnly
+        status == .running
     }
-
-    /// Whether the container system only reads its folder, because it runs beside the container CLI's
-    /// API server, which leaves it only the work that doesn't collide with the CLI's.
-    public var isReadOnly: Bool { status == .readOnly }
 
     /// The error that made the last start fail, or `nil` if it didn't fail.
     public internal(set) var startupError: (any Error)?
@@ -156,10 +117,6 @@ public class ContainerSystem {
     // MARK: - State the Managers Observe
 
     var lastContainerStateChange = Date()
-    /// When the CLI last changed the images, while the system is read-only.
-    var lastSharedImageChange = Date()
-    /// When the CLI last made or removed a volume, while the system is read-only.
-    var lastSharedVolumeChange = Date()
 
     // MARK: - Reports
 
@@ -167,72 +124,39 @@ public class ContainerSystem {
 
     // MARK: - Lifecycle
 
-    var isSwitchingToReadOnly = false
-    /// Watches the CLI's folder for its changes, from the system's start until it's stopped.
-    let folderWatcher = ContainerCLI.FolderWatcher()
     private var startTask: Task<Void, Error>?
 
-    /// Starts the container system in ``mode``, installing what it needs the first time unless it
-    /// starts read-only.
+    /// Starts the container system, installing what it needs the first time.
     ///
     /// - Parameters:
     ///   - appRoot: The folder where the container system keeps its data.
     ///   - installingKernel: Whether the user agreed to download the default kernel if it's missing.
-    /// - Throws: An error if the system can't install what it needs, or start its storage or services.
+    /// - Throws: ``AppRootError/containerCLIFolder`` if `appRoot` is the container CLI's folder, or an error if the
+    ///   system can't install what it needs, or start its storage or services.
     public func start(appRoot: URL, installingKernel: Bool = false) async throws {
         switch status {
-        case .starting, .running, .readOnly: return
+        case .starting, .running: return
         case .notStarted, .stopping, .failed: break
         }
 
-        logger.info("Starting system", metadata: ["appRoot": "\(appRoot.path)", "mode": "\(mode.rawValue)"])
+        logger.info("Starting system", metadata: ["appRoot": "\(appRoot.path)"])
 
         startupError = nil
         status = .starting
 
-        let task = Task { [self, mode] in
-            // A start that fails before its services do, such as on the CLI's checks, ends here too.
+        let task = Task { [self] in
+            // A start that fails before its services do, such as on the folder's check, ends here too.
             defer {
                 if status == .starting {
                     settleStopped()
                 }
             }
 
-            var startsReadOnly = false
+            try requireOwnFolder(appRoot)
 
-            switch mode {
-            case .cliCompatibility:
-                let status = try await requireCLICompatibility(over: appRoot)
-                let apiServerUsesFolder = status.isRunning && (status.appRoot.map { $0.isSameFolder(as: appRoot) } ?? true)
+            DefaultsStore.configuration = await configuration(in: appRoot)
 
-                DefaultsStore.configuration = await configuration(in: appRoot)
-
-                // The system manages the CLI's folder while its API server is stopped, and only reads it while the API server runs.
-                startsReadOnly = isSwitchingToReadOnly || apiServerUsesFolder
-
-                isSwitchingToReadOnly = false
-
-                if !startsReadOnly {
-                    watchFolder(appRoot, onAPIServerStart: .switchToReadOnly)
-                }
-            case .default:
-                try requireOwnFolder(appRoot)
-
-                DefaultsStore.configuration = await configuration(in: appRoot)
-                // A CLI started on the folder later, with `--app-root`, makes it the CLI's.
-                watchFolder(appRoot, onAPIServerStart: .stop)
-            }
-
-            do {
-                try await launch(appRoot: appRoot, readOnly: startsReadOnly, installingKernel: installingKernel)
-            } catch {
-                // Left stopped to ask about the kernel, the system still follows the CLI starting.
-                if !(mode == .cliCompatibility && error is SetupError) {
-                    folderWatcher.stop()
-                }
-
-                throw error
-            }
+            try await launch(appRoot: appRoot, installingKernel: installingKernel)
         }
 
         startTask = task
@@ -248,10 +172,6 @@ public class ContainerSystem {
         } onCancel: {
             task.cancel()
         }
-
-        if isReadOnly {
-            watchFolder(appRoot, onAPIServerStart: .ignore)
-        }
     }
 
     /// Cancels a start that's in progress, including one another caller began.
@@ -264,16 +184,7 @@ public class ContainerSystem {
     public func stop() async throws {
         logger.info("Stopping system")
 
-        let appRoot = self.appRoot
-
-        folderWatcher.stop()
-
         try await shutdown()
-
-        // Stopped with compatibility on, the system still shows the CLI's folder once the CLI starts.
-        if mode == .cliCompatibility, let appRoot {
-            watchFolder(appRoot, onAPIServerStart: .switchToReadOnly)
-        }
     }
 
     /// Returns the disk space the container system's data uses, in bytes, or `nil` if it isn't running.
@@ -306,19 +217,19 @@ public class ContainerSystem {
         return services[keyPath: value]
     }
 
-    var containerService: any ContainerService {
+    var containerService: ContainerService {
         get throws { try service(\.containerService) }
     }
 
-    var imageService: any ImageService {
+    var imageService: ImageService {
         get throws { try service(\.imageService) }
     }
 
-    var networkService: any NetworkService {
+    var networkService: NetworkService {
         get throws { try service(\.networkService) }
     }
 
-    var volumeService: any VolumeService {
+    var volumeService: VolumeService {
         get throws { try service(\.volumeService) }
     }
 
@@ -327,28 +238,20 @@ public class ContainerSystem {
     }
 
     var reportService: ReportService {
-        get throws {
-            guard let reportService = try service(\.reportService) else {
-                throw ContainerizationError(.unsupported, message: "Reports aren't kept while the system is read-only")
-            }
-
-            return reportService
-        }
+        get throws { try service(\.reportService) }
     }
 
     /// Launches what the system runs: makes its services, installs the kernel and the init image the
-    /// first time unless it's read-only, and starts the DNS servers. ``start(appRoot:installingKernel:)``
-    /// calls it once the CLI's checks pass; tests override it to run without virtual machines.
+    /// first time, and starts the DNS servers. ``start(appRoot:installingKernel:)`` calls it once the
+    /// folder's check passes; tests override it to run without virtual machines.
     ///
     /// - Parameters:
     ///   - appRoot: The folder where the container system keeps its data.
-    ///   - readOnly: Whether the system only reads the folder, beside the container CLI's API server,
-    ///     which leaves the kernel, the init image and everything that runs a virtual machine to the CLI.
     ///   - installingKernel: Whether the user agreed to download the default kernel if it's missing.
     /// - Throws: An error if the system can't install what it needs, or start its storage or services.
-    func launch(appRoot: URL, readOnly: Bool, installingKernel: Bool) async throws {
+    func launch(appRoot: URL, installingKernel: Bool) async throws {
         switch status {
-        case .running, .readOnly, .stopping:
+        case .running, .stopping:
             logger.info("System already running or stopping")
             return
         case .notStarted, .failed, .starting:
@@ -357,37 +260,40 @@ public class ContainerSystem {
 
         status = .starting
 
-        logger.info("Starting services...", metadata: ["readOnly": "\(readOnly)"])
+        logger.info("Starting services...")
 
         startupError = nil
         isAccessingAppRootSecurityScope = appRoot.startAccessingSecurityScopedResource()
 
         do {
             try createDataDirectories(appRoot: appRoot)
+            removeInterruptedWork(appRoot: appRoot)
 
-            let services = try makeServices(appRoot: appRoot, readOnly: readOnly)
+            let services = try makeServices(appRoot: appRoot)
 
             self.services = services
             self.appRoot = appRoot
-            reports = []
+            self.reports = []
+
             await observe(services)
+
+            // Content and snapshots that interrupted work left, such as an image a crash stopped
+            // half way, while no work can be under way to make new ones.
+            do {
+                try await services.imageService.cleanUpOrphanedBlobs()
+            } catch {
+                logger.error("Failed to clean up unused content: \(error)")
+            }
 
             logger.info("Services initialized successfully")
 
-            // The kernel's default link and the init image are the CLI's to install, and nothing that
-            // needs them runs here beside it.
-            if !readOnly {
-                try await installPrerequisites(installingKernel: installingKernel)
-            }
+            try await installPrerequisites(installingKernel: installingKernel)
 
-            // Beside the CLI's running API server, its own servers answer for its containers.
-            if !readOnly {
-                let dnsService = DNSService(log: logger)
-                await dnsService.start(containers: services.containerService, resolverDirectory: resolverDirectory)
-                self.dnsService = dnsService
-            }
+            let dnsService = DNSService(log: logger)
+            await dnsService.start(containers: services.containerService, resolverDirectory: resolverDirectory)
+            self.dnsService = dnsService
 
-            status = readOnly ? .readOnly : .running
+            status = .running
             startupError = nil
 
             logger.info("Container system started successfully")
@@ -418,7 +324,7 @@ public class ContainerSystem {
     /// Shuts down what the system runs: stops every running container and the DNS servers, and lets go of
     /// the services. ``stop()`` calls it; tests override it to run without virtual machines.
     func shutdown() async throws {
-        guard status == .running || status == .readOnly else {
+        guard status == .running else {
             logger.info("System not running or already stopping")
             return
         }
@@ -430,8 +336,8 @@ public class ContainerSystem {
         let appRoot = self.appRoot
 
         await stopRunningContainers()
-        discardServices()
 
+        discardServices()
         settleStopped()
 
         if isAccessingAppRootSecurityScope {

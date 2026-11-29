@@ -26,8 +26,7 @@ struct KernelService: Sendable {
         try FileManager.default.createDirectory(at: kernelsRoot, withIntermediateDirectories: true)
     }
 
-    /// The link naming each platform's default kernel, so the CLI and the app boot the same kernel
-    /// from a shared folder.
+    /// The link naming each platform's default kernel.
     private func defaultKernelLink(for platform: SystemPlatform) -> URL {
         kernelsRoot.appendingPathComponent("default.kernel-\(platform.architecture.rawValue)")
     }

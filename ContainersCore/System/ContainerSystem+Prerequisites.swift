@@ -90,7 +90,7 @@ extension ContainerSystem {
     }
 
     private func installDefaultKernel(progress: Progress) async throws {
-        // Get kernel URL and binary path from DefaultsStore (same as Apple Container CLI)
+        // Get kernel URL and binary path from DefaultsStore
         let defaultKernelURL = DefaultsStore.get(key: .defaultKernelURL)
         let defaultKernelBinaryPath = DefaultsStore.get(
             key: .defaultKernelBinaryPath

@@ -15,20 +15,15 @@ struct DashboardView: View {
     @Environment(SystemActions.self) private var systemActions
     @Environment(ActivityCenter.self) private var activityCenter
     @Environment(ReportManager.self) private var reportManager
-    @Environment(\.openWindow) private var openWindow
 
     @SwiftUI.State private var selectedTab: NavigationTab =
         NavigationTab(rawValue: UserDefaults.lastSelectedTab) ?? .images
 
     @SwiftUI.State private var errorAlert: ErrorAlert?
-
     @SwiftUI.State private var isFirstLaunch: Bool = UserDefaults.isFirstLaunch
     @SwiftUI.State private var didCancelSetup: Bool = false
     @SwiftUI.State private var showWhatsNew: Bool = UserDefaults.shouldShowWhatsNew
     @SwiftUI.State private var showSystemSetup: Bool = false
-    /// After What's New, if it shows, since the two can't be on the window at once.
-    @SwiftUI.State private var showSystemMode: Bool =
-        UserDefaults.systemMode == nil && !UserDefaults.shouldShowWhatsNew
     @SwiftUI.State private var creationSheet: CreationSheet?
 
     private enum CreationSheet: Identifiable {
@@ -43,9 +38,9 @@ struct DashboardView: View {
     @SwiftUI.State private var refreshTrigger: Int = 0
     @SwiftUI.State private var searchText: String = ""
     @SwiftUI.State private var runningContainersOnly: Bool = false
-    @SwiftUI.State private var containerSelection: Set<ContainerItem.ID> = []
-    @SwiftUI.State private var imageSelection: Set<ImageItem.ID> = []
-    @SwiftUI.State private var volumeSelection: Set<VolumeItem.ID> = []
+    @SwiftUI.State private var containerSelection: Set<ResourceEntry<ManagedContainer>.ID> = []
+    @SwiftUI.State private var imageSelection: Set<ResourceEntry<ContainersCore.ImageResource>.ID> = []
+    @SwiftUI.State private var volumeSelection: Set<ResourceEntry<VolumeResource>.ID> = []
     @SwiftUI.State private var reportSelection: Set<Report.ID> = []
     @SwiftUI.State private var reportFilters: [ReportFilter] = []
 
@@ -60,12 +55,6 @@ struct DashboardView: View {
     private let runContainerTip = RunContainerTip()
 
     private var isSystemRunning: Bool { containerSystem.isRunning }
-
-    /// Beside the CLI, nothing can be added: the folder is its API server's to write.
-    private var canAdd: Bool {
-        !containerSystem.isReadOnly
-    }
-
     private var containersBeingMade: Int {
         activityCenter.tasks(ofKind: .container).count
     }
@@ -86,8 +75,6 @@ struct DashboardView: View {
                 command: $selectionCommand,
                 refreshTrigger: refreshTrigger
             )
-            // Not padding: the table must run under the toolbar, or AppKit
-            // draws a line under it.
             .safeAreaPadding(.top)
         case .images:
             ImagesView(
@@ -135,7 +122,6 @@ struct DashboardView: View {
                 isEnabled: isSystemRunning,
                 showsFilter: selectedTab == .containers,
                 showsAdd: selectedTab != .reports,
-                isAddEnabled: canAdd,
                 showsClear: hasErrors,
                 isFilterOn: runningContainersOnly,
                 selectionItems: selectedTab.selectionItems,
@@ -203,18 +189,15 @@ struct DashboardView: View {
                     }
                 }
                 .task {
-                    // Until a mode is chosen, its sheet starts the system.
-                    guard !self.isSystemRunning, !self.isFirstLaunch,
-                        UserDefaults.systemMode != nil, UserDefaults.startsSystemOnOpen
-                    else {
+                    guard !self.isSystemRunning, !self.isFirstLaunch, UserDefaults.startsSystemOnOpen else {
                         return
                     }
 
                     try? await self.containerSystem.start(
-                        appRoot: UserDefaults.systemDataRoot
+                        appRoot: UserDefaults.applicationDataRoot
                     )
                 }
-                .errorAlert($errorAlert)
+                .alert($errorAlert)
                 .onChange(of: selectedTab) { _, newTab in
                     UserDefaults.lastSelectedTab = newTab.rawValue
                 }
@@ -224,8 +207,6 @@ struct DashboardView: View {
                         // A typed search could hide the row the link leads to.
                         selectedTab = .containers
                         searchText = ""
-                    case .reports where !reportManager.isAvailable:
-                        break
                     case .reports(let name):
                         // Replaces the current filters and any typed search.
                         selectedTab = .reports
@@ -248,20 +229,13 @@ struct DashboardView: View {
                     showSystemSetup = true
                 }
                 .onChange(of: isMakingFolderReady) { _, _ in
-                    guard isMakingFolderReady, !showWhatsNew,
-                        !showSystemMode, !didCancelSetup
-                    else {
+                    guard isMakingFolderReady, !showWhatsNew, !didCancelSetup else {
                         return
                     }
 
                     showSystemSetup = true
                 }
                 .onChange(of: containerSystem.status) { _, status in
-                    // Reports aren't kept beside the CLI.
-                    if selectedTab == .reports, !reportManager.isAvailable {
-                        selectedTab = .images
-                    }
-
                     // A run that ended clears the cancel, so the next can
                     // show the sheet.
                     guard status != .starting else { return }
@@ -275,11 +249,6 @@ struct DashboardView: View {
                 .sheet(
                     isPresented: $showWhatsNew,
                     onDismiss: {
-                        guard UserDefaults.systemMode != nil else {
-                            showSystemMode = true
-                            return
-                        }
-
                         showSystemSetup = isFirstLaunch || isMakingFolderReady
                     },
                     content: {
@@ -287,13 +256,6 @@ struct DashboardView: View {
                             UserDefaults.markCurrentVersionSeen()
                             showWhatsNew = false
                         }
-                    }
-                )
-                .sheet(
-                    isPresented: $showSystemMode,
-                    onDismiss: startChosenSystemMode,
-                    content: {
-                        SystemModeView(onChoose: chooseSystemMode)
                     }
                 )
                 .sheet(
@@ -330,8 +292,8 @@ struct DashboardView: View {
         let failures = selectionActions.failures
 
         // A failure that left no report cannot be read, so it is let go of.
-        for failure in failures where failure.reportID == nil {
-            activityCenter.remove(failure.id)
+        for id in failures.filter({ $0.reportID == nil }).compactMap(\.taskID) {
+            activityCenter.remove(id)
         }
 
         let ids = failures.compactMap(\.reportID)
@@ -341,35 +303,8 @@ struct DashboardView: View {
         Task { await reportManager.markRead(ids: ids) }
     }
 
-    private func chooseSystemMode(_ mode: ContainerSystem.Mode) {
-        UserDefaults.systemMode = mode
-        containerSystem.mode = mode
-        showSystemMode = false
-    }
-
-    /// A system of its own starts once chosen. The CLI's starts too, and Settings opens if the CLI's
-    /// folder still has to be chosen; choosing it there starts the system.
-    private func startChosenSystemMode() {
-        switch UserDefaults.systemMode {
-        case .default where isFirstLaunch:
-            showSystemSetup = true
-        case .default:
-            // A folder that still needs the kernel brings up the setup sheet as it starts.
-            Task { try? await containerSystem.start(appRoot: UserDefaults.systemDataRoot) }
-        case .cliCompatibility:
-            Task { try? await containerSystem.start(appRoot: UserDefaults.systemDataRoot) }
-
-            // The sandbox lets the app into the CLI's folder only once it's chosen there.
-            if UserDefaults.cliDataRoot == nil {
-                openWindow(id: ContainersApp.settingsWindowID)
-            }
-        case nil:
-            break
-        }
-    }
-
     private func handlePlusButton() {
-        guard containerSystem.isRunning, canAdd else { return }
+        guard containerSystem.isRunning else { return }
 
         switch selectedTab {
         case .containers:

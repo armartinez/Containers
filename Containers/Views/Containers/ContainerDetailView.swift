@@ -15,17 +15,16 @@ struct ContainerDetailWindow: View {
 
     let id: String
 
-    @SwiftUI.State private var snapshot: ContainerSnapshot?
+    @SwiftUI.State private var container: ManagedContainer?
     @SwiftUI.State private var isLoading: Bool = true
     @SwiftUI.State private var loadError: Error?
     @SwiftUI.State private var toolbarController = DetailToolbarController()
 
     var body: some View {
         Group {
-            if let snapshot {
+            if let container {
                 ContainerDetailView(
-                    container: ContainerItem(snapshot),
-                    initialSnapshot: snapshot,
+                    container: container,
                     toolbarController: toolbarController
                 )
             } else if isLoading {
@@ -65,10 +64,10 @@ struct ContainerDetailWindow: View {
         defer { isLoading = false }
 
         do {
-            snapshot = try await containerManager.container(withID: id)
+            container = try await containerManager.container(withID: id)
             loadError = nil
         } catch {
-            snapshot = nil
+            container = nil
             loadError = error
         }
     }
@@ -76,20 +75,16 @@ struct ContainerDetailWindow: View {
 
 struct ContainerDetailView: View {
     @Environment(ContainerManager.self) private var containerManager
-    @Environment(ContainerSystem.self) private var containerSystem
     @Environment(ActivityCenter.self) private var activityCenter
     @Environment(ReportManager.self) private var reportManager
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openURL) private var openURL
 
-    @SwiftUI.State private var container: ContainerItem
-    @SwiftUI.State private var snapshot: ContainerSnapshot?
-    @SwiftUI.State private var status: ContainerStatus
+    @SwiftUI.State private var container: ManagedContainer
     /// Opens on the logs, which is usually why the window was opened.
     @SwiftUI.State private var selectedCategory: DetailCategory = .logs
     @SwiftUI.State private var errorAlert: ErrorAlert?
     @SwiftUI.State private var showDeleteConfirmation = false
-    @SwiftUI.State private var isLoadingSnapshot = false
     @SwiftUI.State private var isOperationInProgress = false
 
     enum DetailCategory: String, CaseIterable, Hashable {
@@ -101,18 +96,11 @@ struct ContainerDetailView: View {
     let toolbarController: DetailToolbarController
 
     init(
-        container: ContainerItem,
-        initialSnapshot: ContainerSnapshot? = nil,
+        container: ManagedContainer,
         toolbarController: DetailToolbarController = DetailToolbarController()
     ) {
         self.toolbarController = toolbarController
-
-        let initialContainer =
-            initialSnapshot.map(ContainerItem.init) ?? container
-
-        self._container = State(initialValue: initialContainer)
-        self._snapshot = State(initialValue: initialSnapshot)
-        self._status = State(initialValue: initialContainer.status)
+        self._container = State(initialValue: container)
     }
 
     var body: some View {
@@ -140,23 +128,17 @@ struct ContainerDetailView: View {
             tabContent: { tab in
                 switch tab {
                 case .info:
-                    snapshotContent { snapshot in
-                        ContainerInfo(snapshot: snapshot)
-                    }
+                    ContainerInfo(container: container)
+                        .contentReady(true)
                 case .inspect:
-                    snapshotContent { snapshot in
-                        ContainerInspect(snapshot: snapshot)
-                    }
+                    InspectView(value: container)
+                        .contentReady(true)
                 case .logs:
                     ContainerLogs(containerID: container.id)
                 }
             }
         )
-        .task(id: container.id) {
-            guard snapshot == nil else { return }
-            await refreshSnapshot()
-        }
-        .errorAlert($errorAlert)
+        .alert($errorAlert)
         .confirmationDialog(
             "Are you sure you want to delete “\(container.id)”?",
             isPresented: $showDeleteConfirmation,
@@ -190,44 +172,18 @@ struct ContainerDetailView: View {
         }
         .onChange(of: containerManager.lastContainerChange) {
             Task {
-                await refreshSnapshot()
+                await refresh()
             }
         }
-    }
-
-    private func snapshotContent<Content: View>(
-        @ViewBuilder content: (ContainerSnapshot) -> Content
-    ) -> some View {
-        Group {
-            if let snapshot {
-                content(snapshot)
-            } else if isLoadingSnapshot {
-                // The window stays hidden until ready.
-                Color.clear
-            } else {
-                ContentUnavailableView {
-                    Label {
-                        Text("Container Details Unavailable")
-                    } icon: {
-                        Image(Icon.container)
-                    }
-                } description: {
-                    Text("The full container snapshot could not be loaded.")
-                }
-            }
-        }
-        // Outermost, or the window can't read it. A failed load still counts
-        // as ready, so the window sizes to the error.
-        .contentReady(!isLoadingSnapshot || snapshot != nil)
     }
 
     /// Always the same items in the same order, since the toolbar is built before the
-    /// snapshot arrives and changing the set would rebuild it visibly. Only titles,
+    /// container arrives and changing the set would rebuild it visibly. Only titles,
     /// actions and enabled states change.
     private var toolbarItems: [DetailToolbarItem] {
-        let busy = isOperationInProgress || activityCenter.isWorking(on: container.id)
-        let isRunning = status == .running
-        let isStopped = status == .stopped
+        let busy = isOperationInProgress || activityCenter.isWorking(on: container.resourceID)
+        let isRunning = container.state == .running
+        let isStopped = container.state == .stopped
 
         return [
             .reports(
@@ -240,8 +196,8 @@ struct ContainerDetailView: View {
                 id: "run",
                 title: isRunning ? "Stop" : "Start",
                 icon: isRunning ? "stop.fill" : "play.fill",
-                help: isRunning ? "Stop container" : "Start container",
-                isEnabled: !busy && (isRunning || isStopped)
+                help: runHelp(isRunning: isRunning),
+                isEnabled: !busy && (isRunning || (isStopped && container.isRunnable))
             ) {
                 if isRunning {
                     stopContainer()
@@ -254,12 +210,22 @@ struct ContainerDetailView: View {
                 title: "Delete",
                 icon: "trash",
                 help: "Delete container",
-                // Beside the CLI, its API server owns every container.
-                isEnabled: !busy && !containerSystem.isReadOnly
+                isEnabled: !busy
             ) {
                 showDeleteConfirmation = true
             },
         ]
+    }
+
+    /// The Start or Stop tooltip, which says why the button is off where the container can't start.
+    private func runHelp(isRunning: Bool) -> String {
+        if isRunning {
+            "Stop container"
+        } else if container.isRunnable {
+            "Start container"
+        } else {
+            "Containers on custom networks can’t be started"
+        }
     }
 
     /// The same items, inert, so the toolbar can be built before the container loads.
@@ -295,19 +261,9 @@ struct ContainerDetailView: View {
         }
     }
 
-    private func refreshSnapshot() async {
-        isLoadingSnapshot = snapshot == nil
-        defer {
-            isLoadingSnapshot = false
-        }
-
+    private func refresh() async {
         do {
-            let updatedSnapshot = try await containerManager.container(withID: container.id)
-            let updatedContainer = ContainerItem(updatedSnapshot)
-
-            snapshot = updatedSnapshot
-            container = updatedContainer
-            status = updatedContainer.status
+            container = try await containerManager.container(withID: container.id)
             errorAlert = nil
         } catch {
             self.errorAlert = ErrorAlert(
@@ -323,13 +279,12 @@ struct ContainerDetailView: View {
         let containerManager = containerManager
         let id = container.id
 
-        activityCenter.run(
-            on: id,
-            kind: .container,
+        activityCenter.start(
+            on: container.resourceID,
             subtitle: container.imageName,
             failureTitle: "The container couldn’t be started.",
             showsProgress: false
-        ) {
+        ) { _ in
             try await containerManager.run(id: id)
         }
     }
@@ -339,13 +294,12 @@ struct ContainerDetailView: View {
         let id = container.id
         let timeout = UserDefaults.stopContainerTimeoutSeconds
 
-        activityCenter.run(
-            on: id,
-            kind: .container,
+        activityCenter.start(
+            on: container.resourceID,
             subtitle: container.imageName,
             failureTitle: "The container couldn’t be stopped.",
             showsProgress: false
-        ) {
+        ) { _ in
             try await containerManager.stop(ids: [id], timeoutSeconds: timeout)
         }
     }
@@ -355,31 +309,27 @@ struct ContainerDetailView: View {
     let reportManager = ReportManager.preview
 
     ContainerDetailView(
-        container: ContainerItem(
-            ContainerSnapshot(
-                configuration: ContainerConfiguration(
-                    id: "preview-container",
-                    image: ImageDescription(
-                        reference: "nginx:latest",
-                        descriptor: ContainerizationOCI.Descriptor(
-                            mediaType:
-                                "application/vnd.oci.image.manifest.v1+json",
-                            digest: "sha256:1234567890abcdef",
-                            size: 1024
-                        )
-                    ),
-                    process: ProcessConfiguration(
-                        executable: "/bin/sh",
-                        arguments: [],
-                        environment: [],
-                        workingDirectory: "/",
-                        terminal: false
+        container: ManagedContainer(
+            configuration: ContainerConfiguration(
+                id: "preview-container",
+                image: ImageDescription(
+                    reference: "nginx:latest",
+                    descriptor: ContainerizationOCI.Descriptor(
+                        mediaType:
+                            "application/vnd.oci.image.manifest.v1+json",
+                        digest: "sha256:1234567890abcdef",
+                        size: 1024
                     )
                 ),
-                status: .running,
-                networks: [],
-                startedDate: Date()
-            )
+                process: ProcessConfiguration(
+                    executable: "/bin/sh",
+                    arguments: [],
+                    environment: [],
+                    workingDirectory: "/",
+                    terminal: false
+                )
+            ),
+            status: ContainerStatus(state: .running, networks: [], startedDate: Date())
         )
     )
     .frame(width: 550)

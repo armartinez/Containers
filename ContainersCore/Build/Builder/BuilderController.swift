@@ -241,7 +241,7 @@ final class BuilderController {
         return true
     }
 
-    private func startBuildKitProcess(service: any ContainerService) async throws {
+    private func startBuildKitProcess(service: ContainerService) async throws {
         do {
             logger.info("Bootstrapping BuildKit container")
 

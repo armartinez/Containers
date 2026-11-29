@@ -6,17 +6,9 @@
 import ContainerizationOCI
 import Foundation
 
-public enum ContainerStatus: String, Sendable, Codable, Hashable {
-    case starting
-    case running
-    case stopped
-    case stopping
-    case unknown
-}
-
 public struct ContainerSnapshot: Sendable, Codable {
     public var configuration: ContainerConfiguration
-    public var status: ContainerStatus
+    public var status: RuntimeStatus
     public var networks: [Attachment]
     public var startedDate: Date?
 
@@ -38,7 +30,7 @@ public struct ContainerSnapshot: Sendable, Codable {
 
     public init(
         configuration: ContainerConfiguration,
-        status: ContainerStatus,
+        status: RuntimeStatus,
         networks: [Attachment],
         startedDate: Date? = nil
     ) {

@@ -31,7 +31,7 @@ struct DashboardSidebar: View {
     }
 
     private func row(for tab: NavigationTab) -> some View {
-        let isEnabled = isAvailable(tab)
+        let isEnabled = isSidebarEnabled
 
         // A sidebar doesn't dim a disabled row, so it's greyed here. An enabled row is left to the
         // sidebar's own styles.
@@ -53,8 +53,7 @@ struct DashboardSidebar: View {
                     .foregroundStyle(.tertiary)
             }
         }
-        // Unread reports, counted as Mail counts unread mail.
-        .badge(tab == .reports && reportManager.isAvailable ? reportManager.unreadCount : 0)
+        .badge(tab == .reports ? reportManager.unreadCount : 0)
         .tag(tab)
         .selectionDisabled(!isEnabled)
         .disabled(!isEnabled)
@@ -66,14 +65,10 @@ struct DashboardSidebar: View {
         if #available(macOS 27, *) {
             Image(tab.icon)
         } else {
-            // Console's icon size; `imageScale` is ignored in a sidebar.
+            // `imageScale` is ignored in a sidebar, so the size is set on the font.
             Image(tab.icon)
                 .font(.system(size: iconSize))
         }
-    }
-
-    private func isAvailable(_ tab: NavigationTab) -> Bool {
-        isSidebarEnabled && (tab != .reports || reportManager.isAvailable)
     }
 
     private var iconSize: CGFloat {

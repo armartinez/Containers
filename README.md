@@ -3,7 +3,7 @@
   <h1 align="center">Containers</h1>
 </p>
 
-A modern, native macOS application for managing Linux containers using Apple's container runtime.
+A modern, native macOS app for running Linux containers.
 Containers pulls, builds and runs OCI images, and manages the containers and volumes made from them, from a dashboard and the menu bar. It is built on Apple's [Containerization](https://github.com/apple/containerization) package: each container runs in its own lightweight virtual machine, started directly by the app, with no daemon or command-line tools to install.
 
 > [!IMPORTANT]
@@ -24,9 +24,8 @@ Download Containers from the [Mac App Store](). On first launch it sets up the c
 ## Next steps
 
 - Do the [initial setup](https://try-containers.github.io/documentation/containers/gettingstarted) of Containers.
--  [Pull](https://try-containers.github.io/documentation/containers/pullinganimage) your first image and [run](https://try-containers.github.io/documentation/containers/runningacontainer) your first container.
+- [Pull](https://try-containers.github.io/documentation/containers/pullinganimage) your first image and [run](https://try-containers.github.io/documentation/containers/runningacontainer) your first container.
 - Read the [technical overview](https://try-containers.github.io/documentation/containers/understandinghowcontainersworks) of Containers.
--  Find out how to run Containers along Apple's [container](https://github.com/apple/container) CLI.
 - Browse the complete [documentation](https://try-containers.github.io/documentation/).
 
 ## Community

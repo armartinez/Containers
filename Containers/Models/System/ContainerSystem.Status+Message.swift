@@ -17,7 +17,6 @@ extension ContainerSystem.Status {
         case .stopping: "Stopping system…"
         case .notStarted: "System stopped"
         case .failed: "System failed to start"
-        case .readOnly: "Using container CLI"
         }
     }
 
@@ -29,7 +28,6 @@ extension ContainerSystem.Status {
         case .stopping: "Container system is stopping…"
         case .notStarted: "Container system is stopped"
         case .failed: "Container system failed to start"
-        case .readOnly: "Using container CLI"
         }
     }
 
@@ -37,18 +35,16 @@ extension ContainerSystem.Status {
     var symbol: String {
         switch self {
         case .running: "gauge.with.dots.needle.100percent"
-        case .readOnly: "apple.terminal"
         case .starting: "gauge.with.dots.needle.33percent"
         case .stopping: "gauge.with.dots.needle.67percent"
         case .notStarted, .failed: "gauge.with.dots.needle.0percent"
         }
     }
 
-    /// The share of the gauge the needle points to, matching `symbol`; `nil` where the symbol isn't a gauge.
-    var gaugeLevel: Double? {
+    /// The share of the gauge the needle points to, matching `symbol`.
+    var gaugeLevel: Double {
         switch self {
         case .running: 1
-        case .readOnly: nil
         case .starting: 0.33
         case .stopping: 0.67
         case .notStarted, .failed: 0
@@ -69,7 +65,7 @@ extension ContainerSystem.Status {
         switch self {
         case .running: Self.runningGreen
         case .starting, .stopping: .systemOrange
-        case .notStarted, .readOnly: .secondaryLabelColor
+        case .notStarted: .secondaryLabelColor
         case .failed: .systemRed
         }
     }

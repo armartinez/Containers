@@ -14,7 +14,6 @@ struct NetworkSettingsView: View {
     @Environment(ContainerSystem.self) private var containerSystem
 
     @State private var errorAlert: ErrorAlert?
-    @State private var systemMode = UserDefaults.systemMode ?? .default
     @State private var dnsDomains: [DNSDomainSetting] = []
     @State private var defaultDomain: String?
     @State private var resolverDirectory: URL? = UserDefaults.resolverDirectory
@@ -25,7 +24,7 @@ struct NetworkSettingsView: View {
             dnsDomainsSection
         }
         .task(refreshSettings)
-        .errorAlert($errorAlert)
+        .alert($errorAlert)
     }
 
     private var dnsDomainsSection: some View {
@@ -43,29 +42,24 @@ struct NetworkSettingsView: View {
                 ForEach(domainChoices) { domain in
                     DNSDomainRow(
                         name: domain.name,
-                        isDefault: domain.name == defaultDomain,
-                        canChangeDefault: systemMode != .cliCompatibility
+                        isDefault: domain.name == defaultDomain
                     ) { isDefault in
                         setDefaultDomain(isDefault ? domain.name : nil)
                     }
                 }
             }
         }
-        // The folder whose config.toml applies changes with container CLI compatibility.
-        .task(id: systemMode) {
-            defaultDomain = await containerSystem.configuration(in: UserDefaults.systemDataRoot).dnsDomain
+        .task {
+            defaultDomain = await containerSystem.configuration(in: UserDefaults.applicationDataRoot).dnsDomain
         }
     }
 
     private var dnsDomainsDescription: String {
-        let description = """
-            Reach containers by name, such as web.test, and host services, such as host.containers.internal:8000. \
-            Create a domain with “sudo container system dns create <domain>” in Terminal.
-            """
-
-        return systemMode == .cliCompatibility
-            ? description + " The default domain is set in the container CLI’s config.toml."
-            : description + " New containers are named in the default domain."
+        """
+        Reach containers by name, such as web.test, and host services, such as host.containers.internal:8000. \
+        Managing DNS domains isn’t currently supported in Containers: domains created outside the app appear here. \
+        New containers are named in the default domain.
+        """
     }
 
     /// The resolver domains, and the default even without its resolver file, so it can still be unset.
@@ -80,7 +74,7 @@ struct NetworkSettingsView: View {
     private func setDefaultDomain(_ domain: String?) {
         Task {
             do {
-                try await containerSystem.updateConfiguration(in: UserDefaults.systemDataRoot) { $0.dnsDomain = domain }
+                try await containerSystem.updateConfiguration(in: UserDefaults.applicationDataRoot) { $0.dnsDomain = domain }
                 defaultDomain = domain
             } catch {
                 errorAlert = ErrorAlert("The default domain couldn’t be changed.", error: error)
@@ -102,7 +96,7 @@ struct NetworkSettingsView: View {
         panel.directoryURL = directory
         panel.prompt = "Allow"
         panel.message =
-            "Choose the /etc/resolver folder, so Containers can read the DNS domains the container CLI keeps in it."
+            "Choose the /etc/resolver folder, so Containers can read the DNS domains kept in it."
 
         Task {
             guard let url = await panel.presentAsSheet() else { return }
@@ -141,7 +135,6 @@ struct NetworkSettingsView: View {
     }
 
     private func refreshSettings() {
-        systemMode = UserDefaults.systemMode ?? .default
         resolverDirectory = UserDefaults.resolverDirectory
         dnsDomains =
             resolverDirectory
@@ -160,7 +153,6 @@ private struct DNSDomainSetting: Identifiable {
 private struct DNSDomainRow: View {
     let name: String
     let isDefault: Bool
-    let canChangeDefault: Bool
     let onSetDefault: (Bool) -> Void
 
     @State private var isHovering = false
@@ -175,7 +167,7 @@ private struct DNSDomainRow: View {
 
             Spacer(minLength: 12)
 
-            if isHovering && canChangeDefault {
+            if isHovering {
                 Button(isDefault ? "Don’t Use as Default" : "Use as Default") {
                     onSetDefault(!isDefault)
                 }

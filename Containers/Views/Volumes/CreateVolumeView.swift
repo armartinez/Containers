@@ -20,11 +20,7 @@ struct CreateVolumeView: View {
     @Environment(VolumeManager.self) private var volumeManager
     @Environment(\.dismiss) private var dismiss
 
-    @SwiftUI.State private var name: String = ""
-    @SwiftUI.State private var options: [KeyValue] = []
-    @SwiftUI.State private var labels: [KeyValue] = []
-    @SwiftUI.State private var sizeValue: Double = 512
-    @SwiftUI.State private var sizeUnit: UnitInformationStorage = .gigabytes
+    @SwiftUI.State private var form = VolumeCreateForm()
     @SwiftUI.State private var errorAlert: ErrorAlert?
     @SwiftUI.State private var showProgressView: Bool = false
 
@@ -36,7 +32,7 @@ struct CreateVolumeView: View {
     var body: some View {
         CreateView(
             title: "Choose options for your new volume",
-            error: $errorAlert,
+            errorAlert: $errorAlert,
             isProcessing: showProgressView,
             progressTitle: "Creating volume…",
             width: 550,
@@ -66,12 +62,7 @@ struct CreateVolumeView: View {
                     Text("Create")
                         .frame(minWidth: .sheetButtonLabelWidth)
                 }
-                .defaultAction(
-                    enabled: !showProgressView
-                        && !name.trimmingCharacters(
-                            in: .whitespacesAndNewlines
-                        ).isEmpty
-                )
+                .defaultAction(enabled: !showProgressView && form.isComplete)
             }
         )
         .onDisappear {
@@ -98,7 +89,7 @@ struct CreateVolumeView: View {
             ) {
                 FormField(
                     placeholder: "Ex: volume-1",
-                    value: $name,
+                    value: $form.name,
                     filter: EntityName.valid(from:)
                 )
             }
@@ -110,7 +101,7 @@ struct CreateVolumeView: View {
             ) {
                 HStack {
                     TextField(
-                        value: $sizeValue,
+                        value: $form.size,
                         format: .number,
                         prompt: Text("Size")
                     ) {
@@ -122,7 +113,7 @@ struct CreateVolumeView: View {
                     FormPicker(
                         placeholder: "Unit",
                         options: [.megabytes, .gigabytes, .terabytes],
-                        selection: $sizeUnit,
+                        selection: $form.sizeUnit,
                         fillsAvailableWidth: false
                     )
                 }
@@ -133,7 +124,7 @@ struct CreateVolumeView: View {
     private var optionsTab: some View {
         VStack(alignment: .leading, spacing: 0) {
             FormList(
-                items: $labels,
+                items: $form.labels,
                 title: "Labels",
                 isExpanded: $isLabelsExpanded,
                 columnTitles: ["Key", "Value"],
@@ -159,7 +150,7 @@ struct CreateVolumeView: View {
             .padding(.horizontal)
 
             FormList(
-                items: $options,
+                items: $form.options,
                 title: "Driver Options",
                 isExpanded: $isOptionsExpanded,
                 columnTitles: ["Key", "Value"],
@@ -187,11 +178,7 @@ struct CreateVolumeView: View {
     }
 
     private func createVolume() {
-        let trimmedName = self.name.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
-
-        guard !trimmedName.isEmpty else {
+        guard form.isComplete else {
             self.errorAlert = ErrorAlert(
                 "The volume needs a name.",
                 message: "Enter a name for the volume."
@@ -199,43 +186,18 @@ struct CreateVolumeView: View {
             return
         }
 
+        let form = form
+
         Task {
             self.showProgressView = true
             self.errorAlert = nil
 
             do {
-                let validLabels = self.labels.filter({
-                    !$0.key.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .isEmpty
-                        && !$0.value.trimmingCharacters(
-                            in: .whitespacesAndNewlines
-                        )
-                        .isEmpty
-                })
-                let validOptions = self.options.filter({
-                    !$0.key.trimmingCharacters(in: .whitespacesAndNewlines)
-                        .isEmpty
-                        && !$0.value.trimmingCharacters(
-                            in: .whitespacesAndNewlines
-                        )
-                        .isEmpty
-                })
-
-                // Convert to bytes for API
-                let sizeInBytes: UInt64? =
-                    sizeValue > 0
-                    ? UInt64(
-                        Measurement(
-                            value: sizeValue,
-                            unit: sizeUnit
-                        ).converted(to: .bytes).value
-                    ) : nil
-
                 try await volumeManager.create(
-                    name: trimmedName,
-                    labels: validLabels,
-                    options: validOptions,
-                    sizeInBytes: sizeInBytes
+                    name: form.trimmedName,
+                    labels: form.completeLabels,
+                    options: form.completeOptions,
+                    sizeInBytes: form.sizeInBytes
                 )
 
                 dismiss()

@@ -18,7 +18,7 @@ struct ReportDetailWindow: View {
     @State private var search = ""
     @State private var toolbar = ReportToolbarController()
 
-    /// The lines that mention what is searched for, which is how Console narrows a file down to its matches.
+    /// The lines that mention what is searched for, so a search narrows the file down to its matches.
     private var shown: String {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
 

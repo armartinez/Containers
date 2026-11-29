@@ -25,6 +25,13 @@ public final class NetworkManager {
 
     private static let filePrefix = "containerization."
 
+    /// Whether containers can join networks other than the built-in one, which the app then offers to create and choose.
+    ///
+    /// Off for now: a container joins a network through vmnet, which a sandboxed app can only use with the restricted
+    /// `com.apple.vm.networking` entitlement, so a container on any other network can't start. The built-in network
+    /// falls back to the Mac's shared NAT.
+    public nonisolated static let supportsCustomNetworks = false
+
     let containerSystem: ContainerSystem
 
     private let logger: Logger
@@ -52,8 +59,8 @@ public final class NetworkManager {
     // MARK: - Networks
 
     /// Returns the networks containers can attach to, sorted by name, the built-in one included.
-    public func networks() async throws -> [NetworkConfiguration] {
-        try await containerSystem.networkService.list()
+    public func networks() async throws -> [NetworkResource] {
+        try await containerSystem.networkService.list().map(NetworkResource.init)
     }
 
     /// Creates a network.
@@ -61,10 +68,11 @@ public final class NetworkManager {
     /// - Parameters:
     ///   - name: The network's name, which must be unique and use only valid characters.
     ///   - mode: Whether containers on it reach outside networks.
-    ///   - subnet: The IPv4 subnet in CIDR form, such as `192.168.100.0/24`, or `nil` for one vmnet picks.
-    /// - Throws: ``ContainerCLIError/apiServerRunning`` while the system is read-only, or an error if the name or subnet isn't valid or is taken.
+    ///   - subnet: The IPv4 subnet in CIDR form, such as `192.168.100.0/24`, which ``NetworkConfiguration/ipv4Subnet(parsing:)``
+    ///     accepts, or `nil` for one vmnet picks.
+    /// - Throws: An error if the name or subnet isn't valid or is taken.
     public func createNetwork(name: String, mode: NetworkMode = .nat, subnet: String? = nil) async throws {
-        let configuration = try NetworkConfiguration(name: name, mode: mode, ipv4Subnet: try subnet.map { try CIDRv4($0) })
+        let configuration = try NetworkConfiguration(name: name, mode: mode, ipv4Subnet: try subnet.map { try NetworkConfiguration.ipv4Subnet(parsing: $0) })
 
         try await containerSystem.networkService.create(configuration)
         logger.info("Created network: \(name)")
@@ -73,7 +81,7 @@ public final class NetworkManager {
     /// Deletes a network no container uses.
     ///
     /// - Parameter name: The network to delete.
-    /// - Throws: ``ContainerCLIError/apiServerRunning`` while the system is read-only, or an error for the built-in network or one a container uses.
+    /// - Throws: An error for the built-in network or one a container uses.
     public func deleteNetwork(named name: String) async throws {
         let networks = try containerSystem.networkService
 

@@ -11,10 +11,10 @@ import SwiftUI
 /// A row's task mark: a filling pie, a failure mark, or a retry button once stopped.
 struct RowProgressIndicator: View {
     /// Glyphs are sized to it, since a font size draws them larger than the pie.
-    private static let markSize: CGFloat = 16
+    static let markSize: CGFloat = 16
 
     /// Centres every mark alike, however wide its glyph draws.
-    private static let slot: CGFloat = 18
+    static let slot: CGFloat = 18
 
     let task: ContainerSystemTask.Snapshot
     /// Passed in: AppKit can update a cell after its row is gone, with no environment left.
@@ -30,7 +30,7 @@ struct RowProgressIndicator: View {
         Group {
             if task.isStopped, task.canRetry {
                 Button {
-                    activityCenter.retry(task.id)
+                    task.taskID.map(activityCenter.retry)
                 } label: {
                     Image(systemName: "arrow.clockwise.circle")
                         .resizable()
@@ -56,8 +56,8 @@ struct RowProgressIndicator: View {
                 .popover(isPresented: $isShowingDetails, arrowEdge: .bottom) {
                     TaskDetails(
                         task: task,
-                        onStop: { activityCenter.stop(task.id) },
-                        onRetry: { activityCenter.retry(task.id) },
+                        onStop: { task.taskID.map(activityCenter.stop) },
+                        onRetry: { task.taskID.map(activityCenter.retry) },
                         onOpenReport: { reportID in
                             isShowingDetails = false
                             openReport(reportID)
@@ -115,6 +115,50 @@ struct RowProgressIndicator: View {
     }
 }
 
+/// A row's mark for why nothing can be done with it: the info glyph a task's mark shows, which opens the
+/// explanation as the task's opens its details. It shows only while the pointer is over the row, as the row's
+/// dimming already says something is off.
+struct RowNoticeIndicator: View {
+    let notice: RowNotice
+    let isRowHovered: Bool
+
+    @State private var isShowingDetails = false
+
+    var body: some View {
+        Button {
+            isShowingDetails.toggle()
+        } label: {
+            Image(systemName: "info.circle")
+                .resizable()
+                .scaledToFit()
+                .frame(width: RowProgressIndicator.markSize, height: RowProgressIndicator.markSize)
+                .foregroundStyle(.secondary)
+                .frame(width: RowProgressIndicator.slot, height: RowProgressIndicator.slot)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isRowHovered || isShowingDetails ? 1 : 0)
+        .help(notice.help)
+        .popover(isPresented: $isShowingDetails, arrowEdge: .bottom) {
+            // Laid out as a task's details, which the popover inherits the cell's one-line limit from too.
+            VStack(alignment: .leading, spacing: 4) {
+                Text(notice.title)
+                    .font(.subheadline)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(notice.message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .frame(width: 340, alignment: .leading)
+        }
+    }
+}
+
 /// Stop, Retry and Delete for rows that stand for work.
 struct TaskMenuItems: View {
     let work: [ContainerSystemTask.Snapshot]
@@ -131,13 +175,13 @@ struct TaskMenuItems: View {
 
         if !running.isEmpty {
             Button("Stop", systemImage: "stop") {
-                for task in running { activityCenter.stop(task.id) }
+                for id in running.compactMap(\.taskID) { activityCenter.stop(id) }
             }
         }
 
         if !retryable.isEmpty {
             Button("Retry", systemImage: "arrow.clockwise") {
-                for task in retryable { activityCenter.retry(task.id) }
+                for id in retryable.compactMap(\.taskID) { activityCenter.retry(id) }
             }
         }
 
@@ -151,7 +195,7 @@ struct TaskMenuItems: View {
                 systemImage: "trash",
                 role: .destructive
             ) {
-                for task in ended { activityCenter.remove(task.id) }
+                for id in ended.compactMap(\.taskID) { activityCenter.remove(id) }
 
                 Task { await reportManager.delete(ids: reported) }
             }

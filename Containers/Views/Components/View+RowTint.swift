@@ -8,7 +8,7 @@
 import SwiftUI
 
 extension View {
-    /// On a selected row, takes the row's foreground instead, as Finder's marks turn white.
+    /// On a selected row, takes the row's foreground instead, so it stays legible on the selection color.
     func rowTint(_ color: Color) -> some View {
         modifier(RowTint(color: color))
     }

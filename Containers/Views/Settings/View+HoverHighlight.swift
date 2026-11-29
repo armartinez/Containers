@@ -8,7 +8,7 @@
 import SwiftUI
 
 extension View {
-    /// Fills the view's background while the pointer is over it, as a borderless pop-up does in System Settings.
+    /// Fills the view's background while the pointer is over it, so a borderless control shows it can be clicked.
     func hoverHighlight() -> some View {
         modifier(HoverHighlight())
     }

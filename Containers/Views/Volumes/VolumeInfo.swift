@@ -9,7 +9,8 @@ import ContainersCore
 import SwiftUI
 
 struct VolumeInfo: View {
-    let volume: VolumeItem
+    let volume: VolumeResource
+    let isInUse: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -18,7 +19,7 @@ struct VolumeInfo: View {
                 InfoRow(label: "Type", value: volume.volumeType.rawValue)
                 InfoRow(
                     label: "State",
-                    value: volume.isInUse ? "In use" : "Unused"
+                    value: isInUse ? "In use" : "Unused"
                 )
 
                 if let formattedSize = volume.formattedSize {
@@ -26,21 +27,21 @@ struct VolumeInfo: View {
                 }
 
                 InfoRow(label: "Created", value: volume.formattedCreated)
-                InfoRow(label: "Driver", value: volume.driver)
-                InfoRow(label: "Format", value: volume.format)
+                InfoRow(label: "Driver", value: volume.configuration.driver)
+                InfoRow(label: "Format", value: volume.configuration.format)
             }
 
-            if !volume.labels.isEmpty {
+            if !volume.userLabels.isEmpty {
                 InfoSection {
-                    ForEach(sorted(volume.labels), id: \.key) { label in
+                    ForEach(sorted(volume.userLabels), id: \.key) { label in
                         InfoRow(label: label.key, value: label.value)
                     }
                 }
             }
 
-            if !volume.options.isEmpty {
+            if !volume.userOptions.isEmpty {
                 InfoSection {
-                    ForEach(sorted(volume.options), id: \.key) { option in
+                    ForEach(sorted(volume.userOptions), id: \.key) { option in
                         InfoRow(label: option.key, value: option.value)
                     }
                 }

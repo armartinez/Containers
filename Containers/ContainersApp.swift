@@ -46,8 +46,6 @@ struct ContainersApp: App {
         let reportManager = ReportManager()
         let systemActions = SystemActions(containerSystem: containerSystem)
 
-        // The dashboard asks for a mode the first time it opens.
-        containerSystem.mode = UserDefaults.systemMode ?? .default
         containerSystem.resolverDirectory = UserDefaults.resolverDirectory
 
         _containerSystem = State(initialValue: containerSystem)
@@ -178,13 +176,8 @@ struct ContainersApp: App {
         )
     }
 
-    /// Slashed beside the CLI, since its API server runs the containers and the app's own system is idle.
     private var menuBarSymbol: String {
-        switch containerSystem.status {
-        case .running: "container.stack.fill"
-        case .readOnly: "container.stack.slash"
-        case .starting, .stopping, .notStarted, .failed: "container.stack"
-        }
+        containerSystem.status == .running ? "container.stack.fill" : "container.stack"
     }
 
     /// A detail window group, keyed by the id of what it shows.

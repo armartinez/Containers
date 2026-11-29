@@ -37,7 +37,7 @@ struct SystemSetupView: View {
         }
         .task {
             switch containerSystem.status {
-            case .running, .readOnly:
+            case .running:
                 dismiss()
             // Already starting: just watch it.
             case .starting:
@@ -55,7 +55,7 @@ struct SystemSetupView: View {
             // A cancelled start ends stopped; the dashboard shows that.
             case .notStarted where containerSystem.needsKernelConfirmation:
                 isConfirmingKernel = true
-            case .running, .notStarted, .readOnly:
+            case .running, .notStarted:
                 dismiss()
             case .failed:
                 failure = containerSystem.startupError.map {
@@ -223,7 +223,7 @@ struct SystemSetupView: View {
         systemActions.dismissKernelQuestion()
         Task {
             // Failures arrive as a `.failed` status, which the sheet already watches.
-            try? await containerSystem.start(appRoot: UserDefaults.systemDataRoot, installingKernel: installingKernel)
+            try? await containerSystem.start(appRoot: UserDefaults.applicationDataRoot, installingKernel: installingKernel)
         }
     }
 

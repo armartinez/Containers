@@ -11,7 +11,7 @@ struct CreateView<
     Content: View, Actions: View, TabBar: View, Failure: View
 >: View {
     let title: String
-    let error: Binding<ErrorAlert?>
+    let errorAlert: Binding<ErrorAlert?>
     let isProcessing: Bool
     let isFailed: Bool
     let progressTitle: String?
@@ -33,7 +33,7 @@ struct CreateView<
 
     init(
         title: String,
-        error: Binding<ErrorAlert?> = .constant(nil),
+        errorAlert: Binding<ErrorAlert?> = .constant(nil),
         isProcessing: Bool = false,
         isFailed: Bool = false,
         progressTitle: String? = nil,
@@ -54,7 +54,7 @@ struct CreateView<
         @ViewBuilder failure: () -> Failure = { EmptyView() }
     ) {
         self.title = title
-        self.error = error
+        self.errorAlert = errorAlert
         self.isProcessing = isProcessing
         self.isFailed = isFailed
         self.progressTitle = progressTitle
@@ -121,7 +121,7 @@ struct CreateView<
         }
         .frame(width: width, height: height)
         .interactiveDismissDisabled(isProcessing)
-        .errorAlert(error)
+        .alert(errorAlert)
     }
 
     private var contentArea: some View {

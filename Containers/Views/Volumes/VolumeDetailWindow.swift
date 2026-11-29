@@ -13,7 +13,8 @@ struct VolumeDetailWindow: View {
 
     let id: String
 
-    @SwiftUI.State private var volume: VolumeItem?
+    @SwiftUI.State private var volume: VolumeResource?
+    @SwiftUI.State private var isInUse = false
     @SwiftUI.State private var isLoading: Bool = true
     @SwiftUI.State private var toolbarController = DetailToolbarController()
 
@@ -22,6 +23,7 @@ struct VolumeDetailWindow: View {
             if let volume {
                 VolumeDetailView(
                     volume: volume,
+                    isInUse: isInUse,
                     toolbarController: toolbarController
                 )
             } else if isLoading {
@@ -61,12 +63,8 @@ struct VolumeDetailWindow: View {
         defer { isLoading = false }
 
         do {
-            let summaries = try await volumeManager.summaries()
-            if let match = summaries.first(where: { $0.volume.id == id }) {
-                self.volume = VolumeItem(match)
-            } else {
-                self.volume = nil
-            }
+            self.volume = try await volumeManager.list().first { $0.id == id }
+            self.isInUse = try await volumeManager.namesInUse().contains(id)
         } catch {
             self.volume = nil
         }

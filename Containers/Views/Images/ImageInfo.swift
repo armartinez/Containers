@@ -9,7 +9,7 @@ import ContainersCore
 import SwiftUI
 
 struct ImageInfo: View {
-    let image: ImageItem
+    let image: ContainersCore.ImageResource
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {

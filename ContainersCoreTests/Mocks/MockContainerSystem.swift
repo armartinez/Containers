@@ -20,7 +20,7 @@ import Logging
 /// and safe to use in a test host without special entitlements.
 ///
 /// The services live here rather than in the superclass's own storage, which
-/// is private; its `…Service` properties and `launch(appRoot:readOnly:installingKernel:)`/`shutdown()` are the seam, so they
+/// is private; its `…Service` properties and `launch(appRoot:installingKernel:)`/`shutdown()` are the seam, so they
 /// are overridden to hand back these instances.
 @MainActor
 final class MockContainerSystem: ContainerSystem {
@@ -28,36 +28,28 @@ final class MockContainerSystem: ContainerSystem {
     /// Off for a test that starts again over the same folder, which the real system leaves in place.
     var removesAppRootOnStop = true
 
-    private var mockContainerService: (any ContainerService)?
-    private var mockImageService: (any ImageService)?
-    private var mockNetworkService: (any NetworkService)?
-    private var mockVolumeService: (any VolumeService)?
+    private var mockContainerService: ContainerService?
+    private var mockImageService: ImageService?
+    private var mockNetworkService: NetworkService?
+    private var mockVolumeService: VolumeService?
     private var mockKernelService: KernelService?
     private var mockReportService: ReportService?
 
-    init(cliStatus: (@Sendable () async throws -> ContainerCLI.Status)? = nil) {
-        if let cliStatus {
-            super.init(cliStatus: cliStatus)
-        } else {
-            super.init()
-        }
-    }
-
     // MARK: - Service Accessors
 
-    override var containerService: any ContainerService {
+    override var containerService: ContainerService {
         get throws { try running(mockContainerService) }
     }
 
-    override var imageService: any ImageService {
+    override var imageService: ImageService {
         get throws { try running(mockImageService) }
     }
 
-    override var networkService: any NetworkService {
+    override var networkService: NetworkService {
         get throws { try running(mockNetworkService) }
     }
 
-    override var volumeService: any VolumeService {
+    override var volumeService: VolumeService {
         get throws { try running(mockVolumeService) }
     }
 
@@ -80,8 +72,8 @@ final class MockContainerSystem: ContainerSystem {
     // MARK: - Lifecycle
 
     // Sets up isolated services in a temporary folder.
-    override func launch(appRoot: URL, readOnly: Bool, installingKernel: Bool) async throws {
-        if status == .running || status == .readOnly {
+    override func launch(appRoot: URL, installingKernel: Bool) async throws {
+        if status == .running {
             return
         }
 
@@ -119,14 +111,14 @@ final class MockContainerSystem: ContainerSystem {
         )
         let snapshotsPath = imagesRoot.appendingPathComponent("snapshots")
 
-        let images = try DefaultImageService(
+        let images = try ImageService(
             contentStore: localContentStore,
             imageStore: imageStore,
             snapshotsPath: snapshotsPath,
             log: logger
         )
-        let networks = DefaultNetworkService(appRoot: appRoot, log: logger)
-        let volumes = DefaultVolumeService(appRoot: appRoot, log: logger)
+        let networks = NetworkService(appRoot: appRoot, log: logger)
+        let volumes = VolumeService(appRoot: appRoot, log: logger)
 
         // KernelService — just creates a directory
         let kernel = try KernelService(
@@ -134,33 +126,26 @@ final class MockContainerSystem: ContainerSystem {
             appRoot: appRoot
         )
 
-        if readOnly {
-            mockContainerService = ReadOnlyContainerService(appRoot: appRoot, log: logger)
-            mockImageService = ReadOnlyImageService(imageStore: imageStore, contentStore: localContentStore, snapshotsPath: snapshotsPath)
-            mockNetworkService = ReadOnlyNetworkService(appRoot: appRoot, log: logger)
-            mockVolumeService = ReadOnlyVolumeService(appRoot: appRoot, log: logger)
-        } else {
-            // Reads existing containers from disk (empty in tests)
-            mockContainerService = try DefaultContainerService(
-                appRoot: appRoot,
-                imageService: images,
-                networkService: networks,
-                log: logger
-            )
-            mockImageService = images
-            mockNetworkService = networks
-            mockVolumeService = volumes
-        }
+        // Reads existing containers from disk (empty in tests)
+        mockContainerService = try ContainerService(
+            appRoot: appRoot,
+            imageService: images,
+            networkService: networks,
+            log: logger
+        )
+        mockImageService = images
+        mockNetworkService = networks
+        mockVolumeService = volumes
 
         mockKernelService = kernel
         mockReportService = reports
         self.appRoot = appRoot
-        status = readOnly ? .readOnly : .running
+        status = .running
         startupError = nil
     }
 
     override func shutdown() async throws {
-        guard status == .running || status == .readOnly else {
+        guard status == .running else {
             return
         }
 

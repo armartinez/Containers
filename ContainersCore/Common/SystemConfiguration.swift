@@ -10,10 +10,8 @@ import ConfigurationTOML
 import Foundation
 import SystemPackage
 
-/// The container system's settings, kept in a `config.toml` in the system's folder, with the container CLI's
-/// defaults for whatever the file leaves out.
-///
-/// With container CLI compatibility on, the file is the CLI's, so both set up and create things alike.
+/// The container system's settings, kept in a `config.toml` in the system's folder, with defaults for whatever
+/// the file leaves out.
 public struct SystemConfiguration: Equatable, Sendable {
     public var kernelURL: String
     public var kernelBinaryPath: String
@@ -32,7 +30,7 @@ public struct SystemConfiguration: Equatable, Sendable {
     /// The IPv4 subnet for the built-in network, or `nil` for one vmnet picks.
     public var subnet: String?
 
-    /// CLI 1.6.1's defaults.
+    /// The settings a folder without a `config.toml` uses.
     public static let defaults = SystemConfiguration(
         kernelURL: "https://github.com/kata-containers/kata-containers/releases/download/3.32.0/kata-static-3.32.0-arm64.tar.zst",
         kernelBinaryPath: "opt/kata/share/kata-containers/vmlinux-6.18.35-197-debug",
@@ -49,22 +47,17 @@ public struct SystemConfiguration: Equatable, Sendable {
         subnet: nil
     )
 
-    /// Where the settings live in a system's folder; for the CLI's, the copy `container system start` keeps there.
+    /// Where the settings live in a system's folder.
     static func file(in appRoot: URL) -> URL {
         appRoot.appending(path: "config/config.toml")
     }
 
-    /// The defaults the CLI's installer ships, below the user's own settings.
-    static let installDefaultsFile = URL(filePath: "/usr/local/etc/container/config.toml")
-
     /// Reads the settings for a system's folder.
     ///
-    /// - Parameters:
-    ///   - appRoot: The folder the system keeps its data in.
-    ///   - includingInstallDefaults: Whether the CLI's installed defaults apply, as they do to the CLI's folder.
-    /// - Returns: The folder's settings, with the defaults for any the files don't set.
-    static func load(appRoot: URL, includingInstallDefaults: Bool) async -> SystemConfiguration {
-        await load(files: [file(in: appRoot)] + (includingInstallDefaults ? [installDefaultsFile] : []))
+    /// - Parameter appRoot: The folder the system keeps its data in.
+    /// - Returns: The folder's settings, with the defaults for any the file doesn't set.
+    static func load(appRoot: URL) async -> SystemConfiguration {
+        await load(files: [file(in: appRoot)])
     }
 
     /// Reads layered files, highest precedence first.

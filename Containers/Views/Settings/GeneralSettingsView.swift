@@ -19,7 +19,7 @@ struct GeneralSettingsView: View {
     var body: some View {
         generalSection
             .task(refreshSettings)
-            .errorAlert($errorAlert)
+            .alert($errorAlert)
     }
 
     private var generalSection: some View {
@@ -83,7 +83,7 @@ struct GeneralSettingsView: View {
         )
     }
 
-    /// A title with its control on the trailing side, as System Settings lays out a row.
+    /// A title with its control on the trailing side.
     private func settingRow<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
         HStack {
             Text(title)

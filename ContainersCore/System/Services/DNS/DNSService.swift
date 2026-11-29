@@ -27,7 +27,7 @@ actor DNSService {
     /// - Parameters:
     ///   - containers: The containers to answer for.
     ///   - resolverDirectory: The resolver folder the user gave the app access to, or `nil` without one.
-    func start(containers: any ContainerService, resolverDirectory: URL?) {
+    func start(containers: ContainerService, resolverDirectory: URL?) {
         guard tasks.isEmpty else { return }
 
         let hostnames = ContainerDNSHandler { await containers.list() }
