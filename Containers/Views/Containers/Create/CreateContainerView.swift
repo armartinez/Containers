@@ -34,7 +34,6 @@ struct CreateContainerView: View {
     @SwiftUI.State private var selectedTab: Tab = .general
     @SwiftUI.State private var expandedLists = CreateContainerManagement.ExpandedLists()
 
-    private static let sheetWidth: CGFloat = 660
     private static let stepAnimation: Animation = .easeOut(duration: 0.2)
 
     init(imageReference: String, mode: Mode = .create) {
@@ -48,8 +47,8 @@ struct CreateContainerView: View {
             errorAlert: $errorAlert,
             isProcessing: showProgressView,
             progressTitle: mode.progressTitle,
-            width: Self.sheetWidth,
-            height: 460,
+            width: .createSheetWidth,
+            height: .createSheetHeight,
             scrollsContent: selectedTab == .management,
             contentPadding: selectedTab == .general ? 20 : 0,
             contentID: showProgressView
@@ -132,7 +131,7 @@ struct CreateContainerView: View {
     }
 
     private var stepTransition: AnyTransition {
-        let distance = Self.sheetWidth / 3
+        let distance = CGFloat.createSheetWidth / 3
         let shift = stepTransitionDirection > 0 ? distance : -distance
 
         return .asymmetric(

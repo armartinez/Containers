@@ -195,19 +195,14 @@ struct PullImageView: View {
 
     private var registryImageNameField: some View {
         FormRow(title: "Image name") {
-            TextField(
+            SuggestionTextField(
                 text: $imageName,
-                prompt: Text("Ex: nginx, ubuntu, redis")
-            ) {
-                EmptyView()
-            }
-            .suggestions(for: imageName, isEnabled: isImageNameFieldFocused) {
-                [registryLookup, registry] text in
+                prompt: Text("Ex: nginx, ubuntu, redis"),
+                isFocused: $isImageNameFieldFocused
+            ) { [registryLookup, registry] text in
                 try await registryLookup.images(matching: text, on: registry)
             }
             .textFieldStyle(.roundedBorder)
-            .labelsHidden()
-            .focused($isImageNameFieldFocused)
             .onChange(of: imageName) { oldValue, newValue in
                 if oldValue != newValue, tag != "latest" {
                     tag = "latest"
@@ -226,14 +221,11 @@ struct PullImageView: View {
     @ViewBuilder
     private var registryTagField: some View {
         FormRow(title: "Tag") {
-            TextField(
+            SuggestionTextField(
                 text: $tag,
-                prompt: Text("Ex: latest, 1.0, stable")
-            ) {
-                EmptyView()
-            }
-            .suggestions(for: tag, isEnabled: isTagFieldFocused) {
-                [registryLookup, registry, imageName] text in
+                prompt: Text("Ex: latest, 1.0, stable"),
+                isFocused: $isTagFieldFocused
+            ) { [registryLookup, registry, imageName] text in
                 try await registryLookup.tags(
                     for: imageName,
                     matching: text,
@@ -241,8 +233,6 @@ struct PullImageView: View {
                 )
             }
             .textFieldStyle(.roundedBorder)
-            .labelsHidden()
-            .focused($isTagFieldFocused)
         }
     }
 }

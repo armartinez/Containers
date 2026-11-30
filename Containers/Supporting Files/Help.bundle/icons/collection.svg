@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
+    <!-- A bulleted list, like the sidebar of Apple's documentation. DocC draws it by the id
+         "collection" for pages that group other pages, in the navigator and in topic lists.
+         Filled rather than stroked, so it takes DocC's icon colour instead of the link colour. -->
+    <g id="collection">
+        <circle cx="2.1" cy="3.5" r="0.9"/>
+        <circle cx="2.1" cy="7" r="0.9"/>
+        <circle cx="2.1" cy="10.5" r="0.9"/>
+        <rect x="4.5" y="3.05" width="8.5" height="0.9" rx="0.45"/>
+        <rect x="4.5" y="6.55" width="8.5" height="0.9" rx="0.45"/>
+        <rect x="4.5" y="10.05" width="8.5" height="0.9" rx="0.45"/>
+    </g>
+    <!-- Stacked containers, after the app icon. DocC draws it by the id "technology" in the
+         banner of the root page. -->
+    <g id="technology">
+        <path d="M4.4 0.8H9.6L11.2 3H2.8Z"/>
+        <path fill-rule="evenodd" d="M2.8 3.6H11.2A1 1 0 0 1 12.2 4.6V5.4A1 1 0 0 1 11.2 6.4H2.8A1 1 0 0 1 1.8 5.4V4.6A1 1 0 0 1 2.8 3.6Z M2.9 4.4H11.1A0.3 0.3 0 0 1 11.4 4.7V5.3A0.3 0.3 0 0 1 11.1 5.6H2.9A0.3 0.3 0 0 1 2.6 5.3V4.7A0.3 0.3 0 0 1 2.9 4.4Z"/>
+        <path fill-rule="evenodd" d="M2.8 7H11.2A1 1 0 0 1 12.2 8V8.8A1 1 0 0 1 11.2 9.8H2.8A1 1 0 0 1 1.8 8.8V8A1 1 0 0 1 2.8 7Z M2.9 7.8H11.1A0.3 0.3 0 0 1 11.4 8.1V8.7A0.3 0.3 0 0 1 11.1 9H2.9A0.3 0.3 0 0 1 2.6 8.7V8.1A0.3 0.3 0 0 1 2.9 7.8Z"/>
+        <path fill-rule="evenodd" d="M2.8 10.4H11.2A1 1 0 0 1 12.2 11.4V12.2A1 1 0 0 1 11.2 13.2H2.8A1 1 0 0 1 1.8 12.2V11.4A1 1 0 0 1 2.8 10.4Z M2.9 11.2H11.1A0.3 0.3 0 0 1 11.4 11.5V12.1A0.3 0.3 0 0 1 11.1 12.4H2.9A0.3 0.3 0 0 1 2.6 12.1V11.5A0.3 0.3 0 0 1 2.9 11.2Z"/>
+        <circle cx="10.3" cy="5" r="0.4"/>
+        <circle cx="10.3" cy="8.4" r="0.4"/>
+        <circle cx="10.3" cy="11.8" r="0.4"/>
+    </g>
+</svg>

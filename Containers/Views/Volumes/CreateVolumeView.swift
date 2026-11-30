@@ -35,8 +35,8 @@ struct CreateVolumeView: View {
             errorAlert: $errorAlert,
             isProcessing: showProgressView,
             progressTitle: "Creating volume…",
-            width: 550,
-            height: 450,
+            width: .createSheetWidth,
+            height: .createSheetHeight,
             scrollsContent: true,
             contentPadding: selectedTab == .general ? 20 : 0,
             tabBar: {

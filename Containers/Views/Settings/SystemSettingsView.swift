@@ -144,9 +144,11 @@ struct SystemSettingsView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     SystemSettingsView()
         .environment(ContainerSystem.preview)
         .padding(24)
         .frame(width: 560)
 }
+#endif

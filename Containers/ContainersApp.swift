@@ -66,6 +66,7 @@ struct ContainersApp: App {
     static let imageDetailWindowID = "image-detail"
     static let volumeDetailWindowID = "volume-detail"
     static let reportDetailWindowID = "report-detail"
+    static let helpWindowID = "help"
 
     var body: some Scene {
         Window(
@@ -112,6 +113,14 @@ struct ContainersApp: App {
         .windowResizability(.contentMinSize)
         .handlesExternalEvents(matching: [])
         .commands { PreferencesCommands() }
+
+        Window("Containers Help", id: Self.helpWindowID) {
+            HelpView()
+        }
+        .defaultSize(width: 1100, height: 760)
+        .defaultPosition(.center)
+        .handlesExternalEvents(matching: [])
+        .commands { HelpCommands() }
 
         windowGroup(
             "Container Details",
@@ -214,6 +223,18 @@ struct ContainersApp: App {
                 } label: {
                     Label("Settings…", systemImage: "gearshape")
                 }
+            }
+        }
+    }
+
+    struct HelpCommands: Commands {
+        @Environment(\.openWindow) private var openWindow
+        var body: some Commands {
+            CommandGroup(replacing: .help) {
+                Button("Containers Help") {
+                    openWindow(id: ContainersApp.helpWindowID)
+                }
+                .keyboardShortcut("?", modifiers: .command)
             }
         }
     }

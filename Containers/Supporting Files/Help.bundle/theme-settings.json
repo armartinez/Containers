@@ -1,0 +1,26 @@
+{
+    "theme": {
+        "typography": {
+            "html-font": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"SF Pro Icons\", \"Helvetica Neue\", Helvetica, Arial, sans-serif",
+            "html-font-mono": "ui-monospace, \"SF Mono\", SFMono-Regular, Menlo, monospace"
+        },
+        "icons": {
+            "article": "/icons/article.svg",
+            "collection": "/icons/collection.svg",
+            "technology": "/icons/collection.svg",
+            "sidenav": "/icons/sidenav.svg"
+        },
+        "device-frames": {
+            "macbook-pro": {
+                "frameWidth": 690,
+                "frameHeight": 433,
+                "screenLeft": 71,
+                "screenTop": 20,
+                "screenWidth": 548,
+                "screenHeight": 360,
+                "lightUrl": "/device-frames/macbook-pro.svg",
+                "darkUrl": "/device-frames/macbook-pro-dark.svg"
+            }
+        }
+    }
+}

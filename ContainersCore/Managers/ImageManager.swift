@@ -283,6 +283,15 @@ public final class ImageManager {
         // STEP 3: Connect to the (re)started builder
         let timeout: Duration = .seconds(120)
         let buildkitId = BuilderController.builderContainerId
+        // TODO: Consider `NIOSingletons.posixEventLoopGroup`, which the DNS servers use: shared and never shut down,
+        // it would leave no group to make or shut down here. The build would then share its threads with them.
+        // One group for every attempt to connect, and the build that follows.
+        let eventLoopGroup = MultiThreadedEventLoopGroup(numberOfThreads: System.coreCount)
+
+        // Shut down however the build ends. `defer` can't wait, and nothing needs the threads once it has ended.
+        defer {
+            Task { try? await eventLoopGroup.shutdownGracefully() }
+        }
 
         let builder: Builder = try await withThrowingTaskGroup(of: Builder.self) { group in
             defer {
@@ -314,17 +323,21 @@ public final class ImageManager {
                         self.logger.info("Dialing Builder...")
 
                         let fileHandle = try await containerService.dial(id: buildkitId, port: vSockPort)
-                        let threadGroup = MultiThreadedEventLoopGroup(numberOfThreads: System.coreCount)
 
                         // Use SandboxedBuilder to avoid XPC-based ClientImage calls
                         let builder = try await Builder(
                             socket: fileHandle,
-                            group: threadGroup,
+                            group: eventLoopGroup,
                             imageService: imageService
                         )
 
-                        // If this call succeeds, then BuildKit is running.
-                        let _ = try await builder.info()
+                        do {
+                            // If this call succeeds, then BuildKit is running.
+                            _ = try await builder.info()
+                        } catch {
+                            builder.close()
+                            throw error
+                        }
 
                         return builder
                     } catch {
@@ -349,6 +362,10 @@ public final class ImageManager {
             }
 
             return builder
+        }
+
+        defer {
+            builder.close()
         }
 
         // Copy context directory to a temporary location accessible by the builder

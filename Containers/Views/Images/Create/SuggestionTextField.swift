@@ -1,5 +1,5 @@
 //
-//  TextField+Suggestions.swift
+//  SuggestionTextField.swift
 //  Containers
 //
 //  Created by Axel Martinez on 01/08/2026.
@@ -7,63 +7,71 @@
 
 import SwiftUI
 
-extension TextField {
-    /// Suggests completions for `text` once typing stops, while `isEnabled`, such as while the field has focus.
-    /// On `TextField`, so it must come first in the modifier chain.
-    func suggestions(
-        for text: String,
-        isEnabled: Bool,
-        fetch: @escaping @Sendable (String) async throws -> [String]
-    ) -> some View {
-        modifier(TextFieldSuggestions(text: text, isEnabled: isEnabled, fetch: fetch))
-    }
-}
-
-private struct TextFieldSuggestions: ViewModifier {
+/// A text field that suggests completions for its text once typing stops, while it has focus.
+struct SuggestionTextField: View {
     private static let debounce: Duration = .milliseconds(300)
 
-    let text: String
-    let isEnabled: Bool
+    @Binding var text: String
+    let prompt: Text
+    let isFocused: FocusState<Bool>.Binding
     let fetch: @Sendable (String) async throws -> [String]
 
-    @SwiftUI.State private var suggestions: [String] = []
-    @SwiftUI.State private var isLoading = false
+    @State private var suggestions: [String] = []
+    @State private var isLoading = false
 
     /// Set when the last lookup failed, as opposed to matching nothing.
-    @SwiftUI.State private var failure: String?
+    @State private var failure: String?
 
-    @SwiftUI.State private var cache = SuggestionCache()
+    @State private var cache = SuggestionCache()
 
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .trailing) {
-                if isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .padding(.trailing, 6)
-                } else if let failure {
-                    // An empty menu otherwise reads as "nothing matched".
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .help(failure)
-                        .padding(.trailing, 6)
-                        .accessibilityLabel(failure)
-                }
+    var body: some View {
+        TextField(text: pickingBinding, prompt: prompt) {
+            EmptyView()
+        }
+        .labelsHidden()
+        .focused(isFocused)
+        .overlay(alignment: .trailing) {
+            if isLoading {
+                ProgressView()
+                    .controlSize(.small)
+                    .padding(.trailing, 6)
+            } else if let failure {
+                // An empty menu otherwise reads as "nothing matched".
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help(failure)
+                    .padding(.trailing, 6)
+                    .accessibilityLabel(failure)
             }
-            .textInputSuggestions {
-                ForEach(suggestions, id: \.self) { suggestion in
-                    Text(suggestion)
-                        .textInputCompletion(suggestion)
-                }
+        }
+        .textInputSuggestions {
+            ForEach(suggestions, id: \.self) { suggestion in
+                Text(suggestion)
+                    .textInputCompletion(suggestion)
             }
-            // A new text cancels the lookup for the previous one.
-            .task(id: text, lookUp)
+        }
+        // A new text cancels the lookup for the previous one.
+        .task(id: text, lookUp)
+    }
+
+    /// The text, noticing a pick of the suggestion it already holds: the field writes it back unchanged, which
+    /// neither `task(id:)` nor `onChange` sees, so the menu is closed here.
+    private var pickingBinding: Binding<String> {
+        Binding {
+            text
+        } set: { newText in
+            if newText == text, suggestions.contains(newText) {
+                suggestions = []
+            }
+
+            text = newText
+        }
     }
 
     private func lookUp() async {
         // Picking a suggestion sets the text to it, and looking that up would open the menu again.
         // Losing focus clears nothing, since the system hides the menu, and picking can move focus.
-        guard isEnabled, !text.isEmpty, !suggestions.contains(text) else {
+        guard isFocused.wrappedValue, !text.isEmpty, !suggestions.contains(text) else {
             suggestions = []
             failure = nil
             isLoading = false

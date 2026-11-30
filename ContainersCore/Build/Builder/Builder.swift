@@ -32,7 +32,6 @@ public struct Builder: Sendable {
             HTTP2ClientTransport.WrappedChannel
         >
     let grpcClient: GRPCClient<HTTP2ClientTransport.WrappedChannel>
-    let group: EventLoopGroup
     let builderShimSocket: FileHandle
     let clientTask: Task<Void, any Swift.Error>
     let imageService: ImageService
@@ -71,7 +70,6 @@ public struct Builder: Sendable {
 
         self.grpcClient = grpcClient
         self.client = Com_Apple_Container_Build_V1_Builder.Client(wrapping: grpcClient)
-        self.group = group
         self.builderShimSocket = socket
         self.imageService = imageService
 
@@ -91,6 +89,12 @@ public struct Builder: Sendable {
                 throw error
             }
         }
+    }
+
+    /// Ends the connection to BuildKit. The event loop group it runs on is the caller's to shut down.
+    public func close() {
+        grpcClient.beginGracefulShutdown()
+        clientTask.cancel()
     }
 
     public func info() async throws -> InfoResponse {
@@ -158,26 +162,20 @@ public struct Builder: Sendable {
                 }
             )
             progressTask.cancel()
-            grpcClient.beginGracefulShutdown()
-            clientTask.cancel()
-            try await group.shutdownGracefully()
+            close()
             logger.info("Build completed successfully")
         } catch {
             progressTask.cancel()
 
             // Check if this is the normal build complete signal
             if let builderError = error as? BuilderError, builderError == .buildComplete {
-                grpcClient.beginGracefulShutdown()
-                clientTask.cancel()
-                try await group.shutdownGracefully()
+                close()
                 logger.info("Build completed successfully")
                 return
             }
 
             logger.error("Pipeline execution failed: \(error)")
-            grpcClient.beginGracefulShutdown()
-            clientTask.cancel()
-            try await group.shutdownGracefully()
+            close()
             throw error
         }
     }

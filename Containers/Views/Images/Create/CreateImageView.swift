@@ -75,8 +75,8 @@ struct CreateImageView: View {
         CreateView(
             title: "Create Image",
             isFailed: failure != nil,
-            width: Self.sheetWidth,
-            height: 480,
+            width: .createSheetWidth,
+            height: .createSheetHeight,
             showsHeader: false,
             contentAlignment: .center,
             showsFooterDivider: false,
@@ -183,11 +183,10 @@ struct CreateImageView: View {
         }
     }
 
-    private static let sheetWidth: CGFloat = 600
     private static let stepAnimation: Animation = .easeOut(duration: 0.2)
 
     private var stepTransition: AnyTransition {
-        let distance = Self.sheetWidth / 3
+        let distance = CGFloat.createSheetWidth / 3
         let shift = stepTransitionDirection > 0 ? distance : -distance
 
         return .asymmetric(

@@ -167,8 +167,10 @@ private enum SettingsPane: String, CaseIterable, Identifiable {
     }
 }
 
+#if DEBUG
 #Preview {
     SettingsView()
         .environment(NetworkManager.preview)
         .environment(ContainerSystem.preview)
 }
+#endif

@@ -13,6 +13,10 @@ extension CGFloat {
 
     static let fieldControlWidth: CGFloat = 260
 
+    /// Shared by the sheets that create images, containers and volumes, so they match.
+    static let createSheetWidth: CGFloat = 660
+    static let createSheetHeight: CGFloat = 480
+
     /// Between a sheet's progress or failure mark and the text below it.
     nonisolated static let sheetMarkSpacing: CGFloat = 12
 

@@ -17,14 +17,14 @@ import Foundation
 nonisolated extension ManagedContainer {
     var state: RuntimeStatus { status.state }
     var imageName: String { configuration.image.reference }
-    
+
     /// The published ports, one per line.
     var ports: String {
         configuration.publishedPorts.map {
             "\($0.hostAddress):\($0.hostPort)\u{2192}\($0.containerPort)/\($0.proto.rawValue)"
         }.joined(separator: "\n")
     }
-    
+
     /// The address on the first network the container joins, without its prefix length.
     var ipAddress: String? {
         status.networks.first.map { network in
@@ -35,18 +35,18 @@ nonisolated extension ManagedContainer {
             )
         }
     }
-    
+
     /// The networks other than the built-in one that the container joins.
     var customNetworks: [String] {
         configuration.networks.map(\.network).filter { $0 != NetworkConfiguration.defaultName }
     }
-    
+
     /// Whether the app can start the container. One on a custom network can't start in the sandbox, which has no
     /// vmnet. See ``NetworkManager/supportsCustomNetworks``.
     var isRunnable: Bool {
         NetworkManager.supportsCustomNetworks || customNetworks.isEmpty
     }
-    
+
     /// Why the app can't start the container, for its row to explain, or `nil` if it can.
     var runNotice: RowNotice? {
         guard !isRunnable else { return nil }
@@ -91,7 +91,7 @@ nonisolated extension ManagedContainer {
         formatter.allowedUnits = [.day, .hour, .minute]
         formatter.maximumUnitCount = 2
         formatter.unitsStyle = .abbreviated
-        
+
         return formatter.string(from: interval) ?? "-"
     }
 }

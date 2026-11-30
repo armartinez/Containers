@@ -305,6 +305,7 @@ struct ContainerDetailView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     let reportManager = ReportManager.preview
 
@@ -337,3 +338,4 @@ struct ContainerDetailView: View {
     .environment(ActivityCenter(reportManager: reportManager))
     .environment(reportManager)
 }
+#endif

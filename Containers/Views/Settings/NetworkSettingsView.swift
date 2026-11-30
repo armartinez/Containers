@@ -194,6 +194,7 @@ extension URL {
     }
 }
 
+#if DEBUG
 #Preview {
     NetworkSettingsView()
         .environment(NetworkManager.preview)
@@ -201,3 +202,4 @@ extension URL {
         .padding(24)
         .frame(width: 560)
 }
+#endif
