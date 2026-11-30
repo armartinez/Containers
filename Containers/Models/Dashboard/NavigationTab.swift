@@ -5,7 +5,7 @@
 //  Created by Axel Martinez on 2026/02/05.
 //
 
-import ContainerSystem
+import ContainersCore
 
 enum NavigationTab: String, Identifiable, Equatable {
     case containers
@@ -26,21 +26,21 @@ enum NavigationTab: String, Identifiable, Equatable {
         }
     }
 
-    var icon: String {
+    var icon: Icon {
         switch self {
         case .containers:
-            "shippingbox"
+            .container
         case .images:
-            "cube.transparent"
+            .image
         case .volumes:
-            "internaldrive"
+            .volume
         case .reports:
-            "list.clipboard"
+            .system("list.clipboard")
         }
     }
 
     /// Reports have no work of their own.
-    var activityKind: ActivityCenter.Kind? {
+    var activityKind: ResourceID.Kind? {
         switch self {
         case .containers: .container
         case .images: .image

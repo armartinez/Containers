@@ -1,0 +1,160 @@
+<!doctype html><html lang="en-US" class="no-js"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="/favicon.ico"><link rel="mask-icon" href="/favicon.svg" color="#333333"><title>Documentation</title><script>var baseUrl = "/"</script><script defer="defer" src="/js/chunk-vendors.88e02fc3.js"></script><script defer="defer" src="/js/index.f7bc5188.js"></script><link href="/css/index.63be42cf.css" rel="stylesheet"><link rel="stylesheet" href="/styles/docs.css"><script src="/scripts/docs.js" defer></script></head><body data-color-scheme="auto"><template id="custom-footer"><!-- DocC wraps this file in a template and puts it in a shadow root under the documentation,
+     in place of its own footer. It mirrors the footer of site/index.html; keep the two in sync.
+
+      is replaced by scripts/build-website.sh with the path the site is
+     served from, since the shadow root can't resolve links relative to the site.
+
+     Script elements don't run in the shadow root, so the appearance selector uses an inline
+     handler. It saves the choice under DocC's own key, which DocC reads on the next load, and
+     applies it now by setting the attribute DocC sets on the body and on this element. It also
+     sets DocC's own app state, which picks the light or dark variant of each image, so the
+     images switch without a reload. -->
+<style>
+    :host {
+        display: block;
+        background: var(--color-fill-secondary);
+        color: var(--color-figure-gray-secondary);
+        font-size: 12px;
+        line-height: 1.33;
+    }
+
+    /* As on the landing page, so the footer has the same width there and here. */
+    *,
+    *::before,
+    *::after {
+        box-sizing: border-box;
+    }
+
+    .footer-content {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 0 22px 24px;
+    }
+
+    /* Breadcrumbs and the appearance selector sit above the divider; legal links below it. */
+    .footer-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 24px;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--color-grid);
+    }
+
+    .footer-bottom {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 8px 24px;
+        padding-top: 12px;
+    }
+
+    p {
+        margin: 0;
+    }
+
+    ol,
+    ul {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    ul {
+        gap: 0 16px;
+    }
+
+    ol li {
+        display: flex;
+        align-items: center;
+    }
+
+    /* A thin chevron between crumbs, drawn with borders. */
+    ol li + li::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        margin: 0 10px 0 7px;
+        border-top: 1px solid currentColor;
+        border-right: 1px solid currentColor;
+        transform: rotate(45deg);
+        opacity: 0.6;
+    }
+
+    [aria-current="page"] {
+        color: var(--color-text);
+    }
+
+    a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    a:hover {
+        text-decoration: underline;
+    }
+
+    .color-scheme-toggle {
+        display: inline-flex;
+        padding: 1px;
+        border: 1px solid var(--color-grid);
+        border-radius: 980px;
+    }
+
+    button {
+        padding: 2px 10px;
+        border: none;
+        border-radius: 980px;
+        color: inherit;
+        background: none;
+        font: inherit;
+        cursor: pointer;
+    }
+
+    button:hover {
+        color: var(--color-text);
+    }
+
+    :host([data-color-scheme="light"]) button[value="light"],
+    :host([data-color-scheme="dark"]) button[value="dark"],
+    :host([data-color-scheme="auto"]) button[value="auto"] {
+        color: var(--color-text);
+        background: var(--color-fill);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    }
+
+    @media (max-width: 734px) {
+        .footer-bottom {
+            flex-direction: column;
+        }
+    }
+</style>
+<div class="footer-content">
+    <div class="footer-top">
+        <nav aria-label="Breadcrumbs">
+            <ol>
+                <li><a href="/">Containers</a></li>
+                <li><a href="/documentation/containers" aria-current="page">Documentation</a></li>
+            </ol>
+        </nav>
+        <div class="color-scheme-toggle" role="radiogroup" aria-label="Appearance"
+            onclick="const button = event.target.closest('button'); if (!button) return; const scheme = button.value; try { localStorage.setItem('developer.setting.preferredColorScheme', scheme); } catch {} document.body.dataset.colorScheme = scheme; this.getRootNode().host.dataset.colorScheme = scheme; const appState = document.getElementById('app')?.__vue__?.appState; if (appState) appState.preferredColorScheme = scheme;">
+            <button type="button" role="radio" value="light">Light</button>
+            <button type="button" role="radio" value="dark">Dark</button>
+            <button type="button" role="radio" value="auto">Auto</button>
+        </div>
+    </div>
+    <div class="footer-bottom">
+        <p>Copyright © 2026 Containers. Containers is not affiliated with Apple&nbsp;Inc.</p>
+        <ul>
+            <li><a href="https://github.com/try-containers/Containers/blob/main/PRIVACY_POLICY.md">Privacy Policy</a></li>
+            <li><a href="https://github.com/try-containers/Containers/blob/main/LICENSE.md">License</a></li>
+            <li><a href="https://www.buymeacoffee.com/armartinez">Buy Me a Coffee</a></li>
+        </ul>
+    </div>
+</div>
+</template><noscript><style>.noscript{font-family:"SF Pro Display","SF Pro Icons","Helvetica Neue",Helvetica,Arial,sans-serif;margin:92px auto 140px auto;text-align:center;width:980px}.noscript-title{color:#111;font-size:48px;font-weight:600;letter-spacing:-.003em;line-height:1.08365;margin:0 auto 54px auto;width:502px}@media only screen and (max-width:1068px){.noscript{margin:90px auto 120px auto;width:692px}.noscript-title{font-size:40px;letter-spacing:0;line-height:1.1;margin:0 auto 45px auto;width:420px}}@media only screen and (max-width:735px){.noscript{margin:45px auto 60px auto;width:87.5%}.noscript-title{font-size:32px;letter-spacing:.004em;line-height:1.125;margin:0 auto 35px auto;max-width:330px;width:auto}}#loading-placeholder{display:none}</style><div class="noscript"><h1 class="noscript-title">This page requires JavaScript.</h1><p>Please turn on JavaScript in your browser and refresh the page to view its content.</p></div></noscript><div id="app"></div></body></html>

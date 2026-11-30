@@ -5,9 +5,9 @@
 //  Created by Axel Martinez on 2026/02/12.
 //
 
-import ContainerSystem
 import Containerization
 import ContainerizationOCI
+import ContainersCore
 import SwiftUI
 
 struct ImageHistory: View {
@@ -18,7 +18,6 @@ struct ImageHistory: View {
 
     @SwiftUI.State private var layers: [LayerInfo] = []
     @SwiftUI.State private var isLoading = true
-    @SwiftUI.State private var errorAlert: ErrorAlert?
 
     struct LayerInfo: Identifiable {
         let id = UUID()
@@ -41,13 +40,13 @@ struct ImageHistory: View {
         Group {
             if !isLoading, layers.isEmpty {
                 VStack(spacing: 16) {
-                    Image(systemName: "square.stack.3d.up.slash")
+                    Image(systemName: "square.3.layers.3d.slash")
                         .font(.system(size: 48))
                         .foregroundStyle(.tertiary)
-                    Text("No layers found")
+                    Text("No Layers Found")
                         .font(.headline)
                         .foregroundStyle(.primary)
-                    Text("Unable to retrieve layer information for this image")
+                    Text("Unable to retrieve layer information for this image.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -80,10 +79,7 @@ struct ImageHistory: View {
         // them rather than padding the window out.
         .contentUnbounded()
         .contentReady(!isLoading)
-        .task {
-            await loadLayers()
-        }
-        .errorAlert($errorAlert)
+        .task(loadLayers)
     }
 
     private func layerRow(layer: LayerInfo, index: Int) -> some View {
@@ -161,8 +157,8 @@ struct ImageHistory: View {
         defer { isLoading = false }
 
         do {
-            let layerInfo = try await imageManager.getImageLayers(
-                imageReference: imageReference,
+            let layerInfo = try await imageManager.layers(
+                of: imageReference,
                 platform: platform
             )
 
@@ -178,10 +174,7 @@ struct ImageHistory: View {
             }
 
         } catch {
-            self.errorAlert = ErrorAlert(
-                "The image history couldn’t be loaded.",
-                error: error
-            )
+            // The empty state already says the layers couldn’t be retrieved.
             self.layers = []
         }
     }

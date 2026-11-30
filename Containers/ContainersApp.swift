@@ -6,34 +6,18 @@
 //
 
 import AppKit
-import ContainerSystem
+import ContainersCore
 import SwiftUI
 import TipKit
 
 class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        // Start with dock icon showing since dashboard opens on launch
-        NSApp.setActivationPolicy(.regular)
-
-        // Observe window close notifications
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(windowWillClose(_:)),
-            name: NSWindow.willCloseNotification,
-            object: nil
-        )
+    // Before launch finishes, so a menu bar only app shows no Dock icon until a window opens.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(UserDefaults.appIconPlacement.activationPolicy)
     }
 
-    @objc func windowWillClose(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow else { return }
-
-        // Check if this is the dashboard window by title
-        if window.title == "Containers" {
-            // Hide dock icon immediately when dashboard closes
-            DispatchQueue.main.async {
-                NSApp.setActivationPolicy(.accessory)
-            }
-        }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.beginUpdatingActivationPolicy()
     }
 }
 
@@ -41,26 +25,33 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 struct ContainersApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
+    @AppStorage(UserDefaults.appIconPlacementKey) private var appIconPlacement: AppIconPlacement = .dockAndMenuBar
+
+    @State private var containerSystem: ContainerSystem
+
     // MARK: Domain Managers
     @State private var containerManager = ContainerManager()
     @State private var imageManager = ImageManager()
     @State private var volumeManager = VolumeManager()
     @State private var networkManager = NetworkManager()
     @State private var reportManager: ReportManager
-    @State private var systemManager: SystemManager
 
     // MARK: Utilities
     @State private var activityCenter: ActivityCenter
     @State private var systemActions: SystemActions
 
     init() {
-        let systemManager = SystemManager()
+        // ContainerSystem is initalized here to allow for testability and previews
+        let containerSystem = ContainerSystem.shared
         let reportManager = ReportManager()
+        let systemActions = SystemActions(containerSystem: containerSystem)
 
-        _systemManager = State(initialValue: systemManager)
+        containerSystem.resolverDirectory = UserDefaults.resolverDirectory
+
+        _containerSystem = State(initialValue: containerSystem)
         _reportManager = State(initialValue: reportManager)
-        _activityCenter = State(initialValue: ActivityCenter(reports: reportManager))
-        _systemActions = State(initialValue: SystemActions(manager: systemManager))
+        _activityCenter = State(initialValue: ActivityCenter(reportManager: reportManager))
+        _systemActions = State(initialValue: systemActions)
 
         do {
             try Tips.configure()
@@ -75,6 +66,7 @@ struct ContainersApp: App {
     static let imageDetailWindowID = "image-detail"
     static let volumeDetailWindowID = "volume-detail"
     static let reportDetailWindowID = "report-detail"
+    static let helpWindowID = "help"
 
     var body: some Scene {
         Window(
@@ -85,35 +77,28 @@ struct ContainersApp: App {
                     .environment(containerManager)
                     .environment(imageManager)
                     .environment(volumeManager)
-                    .environment(systemManager)
+                    .environment(containerSystem)
                     .environment(networkManager)
                     .environment(activityCenter)
                     .environment(reportManager)
                     .environment(systemActions)
-                    .onAppear {
-                        // Show dock icon when dashboard appears
-                        NSApp.setActivationPolicy(.regular)
-                    }
             }
         )
         .defaultSize(width: 800, height: 520)
         .defaultPosition(.center)
-        .windowResizability(.contentSize)
         // Links into the app are the dashboard's to open.
         .handlesExternalEvents(matching: ["\(AppLink.scheme)://"])
 
         MenuBarExtra(
+            isInserted: showsMenuBarItem,
             content: {
                 MenuBarItem()
-                    .environment(systemManager)
+                    .environment(containerSystem)
                     .environment(systemActions)
             },
             label: {
-                Image(
-                    systemManager.status == .running
-                        ? "container.stack.fill" : "container.stack"
-                )
-                .font(.system(size: 28))
+                Image(menuBarSymbol)
+                    .font(.system(size: 28))
             }
         )
         .menuBarExtraStyle(.menu)
@@ -121,12 +106,21 @@ struct ContainersApp: App {
         Window("Settings", id: Self.settingsWindowID) {
             SettingsView()
                 .environment(networkManager)
-                .environment(systemManager)
+                .environment(containerSystem)
         }
         .defaultSize(width: 600, height: 400)
         .defaultPosition(.center)
+        .windowResizability(.contentMinSize)
         .handlesExternalEvents(matching: [])
         .commands { PreferencesCommands() }
+
+        Window("Containers Help", id: Self.helpWindowID) {
+            HelpView()
+        }
+        .defaultSize(width: 1100, height: 760)
+        .defaultPosition(.center)
+        .handlesExternalEvents(matching: [])
+        .commands { HelpCommands() }
 
         windowGroup(
             "Container Details",
@@ -134,6 +128,8 @@ struct ContainersApp: App {
             placeholder: DetailPlaceholder.container
         ) { id in
             ContainerDetailWindow(id: id)
+                .environment(containerSystem)
+                .environment(networkManager)
                 .environment(containerManager)
                 .environment(volumeManager)
                 .environment(imageManager)
@@ -147,11 +143,13 @@ struct ContainersApp: App {
             placeholder: DetailPlaceholder.image
         ) { reference in
             ImageDetailWindow(imageReference: reference)
+                .environment(containerSystem)
+                .environment(networkManager)
                 .environment(imageManager)
                 .environment(containerManager)
                 .environment(volumeManager)
-                .environment(activityCenter)
                 .environment(reportManager)
+                .environment(activityCenter)
         }
 
         windowGroup(
@@ -172,6 +170,23 @@ struct ContainersApp: App {
             ReportDetailWindow(id: reportID)
                 .environment(reportManager)
         }
+    }
+
+    /// Taking the item out of the menu bar leaves the Dock icon, so the app is never hidden from both.
+    private var showsMenuBarItem: Binding<Bool> {
+        Binding(
+            get: { appIconPlacement.showsInMenuBar },
+            set: { isShown in
+                guard !isShown else { return }
+
+                appIconPlacement = .dock
+                NSApp.updateActivationPolicy()
+            }
+        )
+    }
+
+    private var menuBarSymbol: String {
+        containerSystem.status == .running ? "container.stack.fill" : "container.stack"
     }
 
     /// A detail window group, keyed by the id of what it shows.
@@ -206,8 +221,20 @@ struct ContainersApp: App {
                 Button {
                     openWindow(id: ContainersApp.settingsWindowID)
                 } label: {
-                    Label("Settings...", systemImage: "gearshape")
+                    Label("Settings…", systemImage: "gearshape")
                 }
+            }
+        }
+    }
+
+    struct HelpCommands: Commands {
+        @Environment(\.openWindow) private var openWindow
+        var body: some Commands {
+            CommandGroup(replacing: .help) {
+                Button("Containers Help") {
+                    openWindow(id: ContainersApp.helpWindowID)
+                }
+                .keyboardShortcut("?", modifiers: .command)
             }
         }
     }

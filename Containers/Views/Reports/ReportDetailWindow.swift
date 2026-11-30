@@ -5,7 +5,7 @@
 //  Created by Axel Martinez on 16/09/2026.
 //
 
-import ContainerSystem
+import ContainersCore
 import SwiftUI
 
 struct ReportDetailWindow: View {
@@ -18,7 +18,7 @@ struct ReportDetailWindow: View {
     @State private var search = ""
     @State private var toolbar = ReportToolbarController()
 
-    /// The lines that mention what is searched for, which is how Console narrows a file down to its matches.
+    /// The lines that mention what is searched for, so a search narrows the file down to its matches.
     private var shown: String {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -53,15 +53,13 @@ struct ReportDetailWindow: View {
                 onSearch: { search = $0 }
             )
         )
-        .task {
-            await load()
-        }
+        .task(load)
     }
 
     private func load() async {
-        entry = await reportManager.get(id: id)
+        entry = await reportManager.report(withID: id)
         text = await reportManager.body(of: id) ?? ""
 
-        await reportManager.markRead([id])
+        await reportManager.markRead(ids: [id])
     }
 }

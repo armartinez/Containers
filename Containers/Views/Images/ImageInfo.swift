@@ -5,11 +5,11 @@
 //  Created by Axel Martinez on 2026/02/14.
 //
 
-import ContainerSystem
+import ContainersCore
 import SwiftUI
 
 struct ImageInfo: View {
-    let image: ImageItem
+    let image: ContainersCore.ImageResource
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {

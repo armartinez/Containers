@@ -5,19 +5,21 @@
 //  Created by Axel Martinez on 2026/02/05.
 //
 
-import ContainerSystem
 import Containerization
 import ContainerizationOCI
+import ContainersCore
 import SwiftUI
 import TipKit
 
 struct ImagesView: View {
+    typealias Entry = ResourceEntry<ContainersCore.ImageResource>
+
     @Environment(ImageManager.self) private var imageManager
     @Environment(ActivityCenter.self) private var activityCenter
     @Environment(\.openWindow) private var openWindow
 
     @Binding var searchText: String
-    @Binding var selection: Set<ImageItem.ID>
+    @Binding var selection: Set<Entry.ID>
     @Binding var actions: SelectionActions
     @Binding var command: SelectionCommand?
 
@@ -25,8 +27,9 @@ struct ImagesView: View {
 
     private let runContainerTip = RunContainerTip()
 
-    @SwiftUI.State private var images: [ImageItem] = []
-    @SwiftUI.State private var imageToRun: ImageItem? = nil
+    @SwiftUI.State private var images: [ContainersCore.ImageResource] = []
+    @SwiftUI.State private var digestsInUse: Set<String> = []
+    @SwiftUI.State private var imageToRun: ContainersCore.ImageResource? = nil
 
     private var trimmedText: String {
         self.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -34,18 +37,18 @@ struct ImagesView: View {
 
     /// An image still on its way gets a row of its own, keyed by the reference
     /// it will have, so it becomes that row in place when it lands.
-    private var allImages: [ImageItem] {
-        activityCenter.marked(
-            images,
+    private var allImages: [Entry] {
+        activityCenter.entries(
+            for: images,
             ofKind: .image,
-            // Builds and pulls are both reported against the image.
-            reportName: { $0.imageDescription.reference },
+            // Builds, pulls and deletions are all reported under the image's identity.
             reportKinds: [.image, .build],
-            pendingRow: ImageItem.init(pending:)
+            isInUse: { digestsInUse.contains($0.indexDigest) },
+            includesPending: true
         )
     }
 
-    private var filteredImages: [ImageItem] {
+    private var filteredImages: [Entry] {
         let all = allImages
 
         if trimmedText.isEmpty {
@@ -53,21 +56,21 @@ struct ImagesView: View {
         }
 
         let filtered = all.filter({
-            $0.name.contains(trimmedText) || $0.tag.contains(trimmedText)
+            $0.repository.contains(trimmedText) || $0.tag.contains(trimmedText)
         })
 
         return filtered
     }
 
     /// Running asks for a container's settings, so it is one image at a time.
-    private func runnable(_ images: [ImageItem]) -> ImageItem? {
-        guard images.count == 1, let image = images.first, !image.isDisabled
+    private func runnable(_ rows: [Entry]) -> ContainersCore.ImageResource? {
+        guard rows.count == 1, let row = rows.first, !row.isDisabled
         else { return nil }
 
-        return image
+        return row.resource
     }
 
-    private var rowActions: TableRowActions<ImageItem> {
+    private var rowActions: TableRowActions<Entry> {
         TableRowActions(
             noun: "Image",
             name: \.displayName,
@@ -84,7 +87,7 @@ struct ImagesView: View {
         TableView(
             rows: filteredImages,
             selection: $selection,
-            sortOrder: [KeyPathComparator(\.name), KeyPathComparator(\.tag)],
+            sortOrder: [KeyPathComparator(\.repository), KeyPathComparator(\.tag)],
             actions: $actions,
             command: $command,
             rowActions: rowActions,
@@ -99,9 +102,10 @@ struct ImagesView: View {
                 .disabled(runnable(selected) == nil)
             }
         ) {
-            TableColumn("Name", value: \.name) { image in
-                ActivityRowName(
-                    row: image,
+            TableColumn("Name", value: \.repository) { image in
+                ResourceNameCell(
+                    entry: image,
+                    title: image.repository,
                     activityCenter: activityCenter,
                     openReport: openWindow.report
                 )
@@ -141,21 +145,23 @@ struct ImagesView: View {
             },
             content: { image in
                 CreateContainerView(
-                    imageReference: image.imageDescription.reference,
+                    imageReference: image.name,
                     mode: .run
                 )
             }
         )
     }
 
-    private func openDetails(for image: ImageItem) {
+    private func openDetails(for row: Entry) {
+        guard let image = row.resource else { return }
+
         openWindow(
             id: ContainersApp.imageDetailWindowID,
-            value: image.imageDescription.reference
+            value: image.name
         )
     }
 
-    private func run(_ image: ImageItem?) {
+    private func run(_ image: ContainersCore.ImageResource?) {
         guard let image else { return }
 
         runContainerTip.invalidate(reason: .actionPerformed)
@@ -163,17 +169,16 @@ struct ImagesView: View {
     }
 
     /// Run as row work, so a failure shows in the row like a pull's.
-    private func deleteImages(_ images: [ImageItem]) {
+    private func deleteImages(_ rows: [Entry]) {
         let imageManager = imageManager
 
-        for image in images {
+        for image in rows.compactMap(\.resource) {
             let description = image.imageDescription
 
-            activityCenter.run(
-                on: image.id,
-                kind: .image,
+            activityCenter.start(
+                on: image.resourceID,
                 failureTitle: "The image couldn’t be deleted."
-            ) {
+            ) { _ in
                 try await imageManager.delete(images: [description])
             }
         }
@@ -181,12 +186,13 @@ struct ImagesView: View {
 
     func listImages() async throws {
         images = try await imageManager.list(platform: .current)
-            .map(ImageItem.init)
+        digestsInUse = try await imageManager.digestsInUse()
     }
 }
 
+#if DEBUG
 #Preview {
-    let reportManager = ReportManager()
+    let reportManager = ReportManager.preview
 
     ImagesView(
         searchText: .constant(""),
@@ -195,7 +201,11 @@ struct ImagesView: View {
         command: .constant(nil),
         refreshTrigger: 0
     )
-    .environment(ContainerManager())
-    .environment(ActivityCenter(reports: reportManager))
+    .environment(ContainerManager.preview)
+    .environment(NetworkManager.preview)
+    .environment(ContainerSystem.preview)
+    .environment(SystemActions(containerSystem: .preview))
+    .environment(ActivityCenter(reportManager: reportManager))
     .environment(reportManager)
 }
+#endif

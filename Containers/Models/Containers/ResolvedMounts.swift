@@ -5,8 +5,8 @@
 //  Created by Axel Martinez on 03/08/2026.
 //
 
-import ContainerSystem
 import Containerization
+import ContainersCore
 import Foundation
 
 /// The mounts a container is created with, resolved from what the create
@@ -106,12 +106,12 @@ struct ResolvedMounts {
     /// a bind mount has to follow it, or the bind covers it over.
     ///
     /// `found` holds the volume for each of ``volumes``, in the same order.
-    func filesystems(with found: [Volume]) -> [Filesystem] {
+    func filesystems(with found: [VolumeResource]) -> [Filesystem] {
         let resolvedVolumes = zip(volumes, found).map { request, volume in
             Filesystem.volume(
                 name: volume.name,
-                format: volume.format,
-                source: volume.source,
+                format: volume.configuration.format,
+                source: volume.configuration.source,
                 destination: request.destination,
                 options: options
             )

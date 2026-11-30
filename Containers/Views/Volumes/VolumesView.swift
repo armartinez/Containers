@@ -5,28 +5,31 @@
 //  Created by Axel Martinez on 2026/02/05.
 //
 
-import ContainerSystem
+import ContainersCore
 import SwiftUI
 
 struct VolumesView: View {
+    typealias Entry = ResourceEntry<VolumeResource>
+
     @Environment(VolumeManager.self) private var volumeManager
     @Environment(ActivityCenter.self) private var activityCenter
     @Environment(\.openWindow) private var openWindow
 
     @Binding var searchText: String
-    @Binding var selection: Set<VolumeItem.ID>
+    @Binding var selection: Set<Entry.ID>
     @Binding var actions: SelectionActions
     @Binding var command: SelectionCommand?
 
     var refreshTrigger: Int
 
-    @State private var volumes: [VolumeItem] = []
+    @State private var volumes: [VolumeResource] = []
+    @State private var namesInUse: Set<String> = []
 
     private var trimmedText: String {
         self.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var filteredVolumes: [VolumeItem] {
+    private var filteredVolumes: [Entry] {
         if trimmedText.isEmpty {
             return marked(volumes)
         }
@@ -37,17 +40,17 @@ struct VolumesView: View {
         return marked(filtered)
     }
 
-    /// Attaches each volume's work, or an unread failure from an earlier run.
-    private func marked(_ volumes: [VolumeItem]) -> [VolumeItem] {
-        activityCenter.marked(
-            volumes,
+    /// Each volume's row, with its work, or an unread failure from an earlier run.
+    private func marked(_ volumes: [VolumeResource]) -> [Entry] {
+        activityCenter.entries(
+            for: volumes,
             ofKind: .volume,
-            reportName: { $0.id },
-            reportKinds: [.volume]
+            reportKinds: [.volume],
+            isInUse: { namesInUse.contains($0.name) }
         )
     }
 
-    private var rowActions: TableRowActions<VolumeItem> {
+    private var rowActions: TableRowActions<Entry> {
         TableRowActions(
             noun: "Volume",
             name: \.name,
@@ -72,8 +75,8 @@ struct VolumesView: View {
             onRefresh: listVolumes
         ) {
             TableColumn("Name", value: \.name) { volume in
-                ActivityRowName(
-                    row: volume,
+                ResourceNameCell(
+                    entry: volume,
                     activityCenter: activityCenter,
                     openReport: openWindow.report
                 )
@@ -81,7 +84,7 @@ struct VolumesView: View {
             .width(min: 40, ideal: 40)
 
             TableColumn("Type", value: \.typeText) { volume in
-                Text(volume.volumeType.rawValue)
+                Text(volume.typeText)
                     .rowForeground(for: volume)
             }
             .width(80)
@@ -99,7 +102,7 @@ struct VolumesView: View {
             .width(64)
 
             TableColumn("Size", value: \.sizeSort) { volume in
-                if let size = volume.formattedSize {
+                if let size = volume.resource?.formattedSize {
                     Text(size)
                         .rowForeground(for: volume)
                 } else {
@@ -110,7 +113,7 @@ struct VolumesView: View {
             .width(min: 80, ideal: 80, max: 120)
 
             TableColumn("Created", value: \.createdAt) { volume in
-                Text(volume.formattedCreated)
+                Text(volume.resource?.formattedCreated ?? "")
                     .rowForeground(for: volume)
             }
             .width(min: 140, ideal: 180, max: 220)
@@ -121,28 +124,27 @@ struct VolumesView: View {
         volumes = []
     }
 
-    private func openDetails(for volume: VolumeItem) {
+    private func openDetails(for row: Entry) {
+        guard let volume = row.resource else { return }
+
         openWindow(id: ContainersApp.volumeDetailWindowID, value: volume.id)
     }
 
-    private func deleteVolumes(_ volumes: [VolumeItem]) {
+    private func deleteVolumes(_ rows: [Entry]) {
         let volumeManager = volumeManager
 
-        for volume in volumes {
-            let item = volume.volume
-
-            activityCenter.run(
-                on: volume.id,
-                kind: .volume,
+        for volume in rows.compactMap(\.resource) {
+            activityCenter.start(
+                on: volume.resourceID,
                 failureTitle: "The volume couldn’t be deleted."
-            ) {
-                try await volumeManager.delete(volumes: [item])
+            ) { _ in
+                try await volumeManager.delete(volumes: [volume])
             }
         }
     }
 
     func listVolumes() async throws {
-        volumes = try await volumeManager.summaries()
-            .map(VolumeItem.init)
+        volumes = try await volumeManager.list()
+        namesInUse = try await volumeManager.namesInUse()
     }
 }

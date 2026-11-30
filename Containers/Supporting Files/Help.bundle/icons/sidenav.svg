@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">
+    <!-- A window with a sidebar pane on the left. DocC draws it by the id "sidenav" on the
+         button that shows and hides the navigator. Filled rather than stroked, so it takes
+         DocC's icon colour. -->
+    <g id="sidenav">
+        <path fill-rule="evenodd" d="M2.9 1.75H11.1A2.4 2.4 0 0 1 13.5 4.15V9.85A2.4 2.4 0 0 1 11.1 12.25H2.9A2.4 2.4 0 0 1 0.5 9.85V4.15A2.4 2.4 0 0 1 2.9 1.75Z M2.9 2.65H11.1A1.5 1.5 0 0 1 12.6 4.15V9.85A1.5 1.5 0 0 1 11.1 11.35H2.9A1.5 1.5 0 0 1 1.4 9.85V4.15A1.5 1.5 0 0 1 2.9 2.65Z"/>
+        <rect x="4.65" y="2.2" width="0.9" height="9.6"/>
+        <rect x="2.3" y="4.2" width="1.6" height="0.8" rx="0.4"/>
+        <rect x="2.3" y="5.7" width="1.6" height="0.8" rx="0.4"/>
+        <rect x="2.3" y="7.2" width="1.6" height="0.8" rx="0.4"/>
+    </g>
+</svg>

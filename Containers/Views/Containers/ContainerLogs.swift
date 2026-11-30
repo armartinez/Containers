@@ -5,7 +5,7 @@
 //  Created by Axel Martinez on 10/2/26.
 //
 
-import ContainerSystem
+import ContainersCore
 import SwiftUI
 
 struct ContainerLogs: View {
@@ -92,9 +92,7 @@ struct ContainerLogs: View {
         // Unmeasured, so switching, filtering or emptying the log never resizes the window.
         .contentUnbounded()
         .contentIdealSize(CGSize(width: Self.idealWidth, height: 0))
-        .task(id: source) {
-            await streamLogs()
-        }
+        .task(id: source, streamLogs)
     }
 
     private var bar: some View {
@@ -198,6 +196,7 @@ struct ContainerLogs: View {
 
         let logFile = containerDir.appendingPathComponent(source.filename)
 
+        // Made here so it can be followed from the start.
         if !FileManager.default.fileExists(atPath: logFile.path) {
             FileManager.default.createFile(atPath: logFile.path, contents: nil)
         }

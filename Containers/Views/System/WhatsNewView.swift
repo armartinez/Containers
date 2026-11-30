@@ -43,10 +43,9 @@ struct WhatsNewView: View {
                 onContinue()
             } label: {
                 Text("Continue")
-                    .foregroundStyle(Color(nsColor: .windowBackgroundColor))
+                    .frame(minWidth: .sheetButtonLabelWidth)
             }
             .buttonStyle(.borderedProminent)
-            .tint(.primary)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
             .frame(maxWidth: .infinity)
@@ -59,7 +58,7 @@ struct WhatsNewView: View {
 
     private func featureRow(_ feature: AppInfo.Feature) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            Image(systemName: feature.icon)
+            Image(feature.icon)
                 .font(.system(size: 28))
                 .foregroundStyle(foregroundColor)
                 .frame(width: 36)

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 690 433" width="690" height="433">
+    <!-- The dark appearance of macbook-pro.svg: the same shapes in a dark gray, with stronger shades
+         so they show on it. Keep the two in step: the screen's position is repeated in
+         theme-settings.json. -->
+    <defs>
+        <path id="screen" d="M82 20H608A11 11 0 0 1 619 31V369A11 11 0 0 1 608 380H82A11 11 0 0 1 71 369V31A11 11 0 0 1 82 20ZM340.1 22.9H349.9A5.8 5.8 0 0 1 349.9 34.5H340.1A5.8 5.8 0 0 1 340.1 22.9Z"/>
+        <path id="lid" fill-rule="evenodd" d="M82.2 11.7H607.8A19.5 19.5 0 0 1 627.3 31.2V395H62.7V31.2A19.5 19.5 0 0 1 82.2 11.7Z M82 20H608A11 11 0 0 1 619 31V369A11 11 0 0 1 608 380H82A11 11 0 0 1 71 369V31A11 11 0 0 1 82 20Z M340.1 22.9H349.9A5.8 5.8 0 0 1 349.9 34.5H340.1A5.8 5.8 0 0 1 340.1 22.9Z"/>
+        <path id="base" d="M13.2 391.1H676.8V400.4A14.5 14.5 0 0 1 662.3 414.9H27.7A14.5 14.5 0 0 1 13.2 400.4Z"/>
+        <!-- The bezel and camera: the lid without the screen. -->
+        <clipPath id="bezel">
+            <path clip-rule="evenodd" d="M82.2 11.7H607.8A19.5 19.5 0 0 1 627.3 31.2V395H62.7V31.2A19.5 19.5 0 0 1 82.2 11.7Z M82 20H608A11 11 0 0 1 619 31V369A11 11 0 0 1 608 380H82A11 11 0 0 1 71 369V31A11 11 0 0 1 82 20Z M340.1 22.9H349.9A5.8 5.8 0 0 1 349.9 34.5H340.1A5.8 5.8 0 0 1 340.1 22.9Z"/>
+        </clipPath>
+        <!-- Everything but the screen, so shadows don't darken the screenshot under the frame. -->
+        <clipPath id="outside-screen">
+            <path clip-rule="evenodd" d="M0 0H690V433H0Z M82 20H608A11 11 0 0 1 619 31V369A11 11 0 0 1 608 380H82A11 11 0 0 1 71 369V31A11 11 0 0 1 82 20Z M340.1 22.9H349.9A5.8 5.8 0 0 1 349.9 34.5H340.1A5.8 5.8 0 0 1 340.1 22.9Z"/>
+        </clipPath>
+        <!-- The blur may reach anywhere in the frame. A region relative to each shape would cut
+             off the base's shadow, which is only 24 tall. -->
+        <filter id="soft" filterUnits="userSpaceOnUse" x="-20" y="-20" width="730" height="480">
+            <feGaussianBlur stdDeviation="4"/>
+        </filter>
+        <filter id="base-soft" filterUnits="userSpaceOnUse" x="-20" y="-20" width="730" height="480">
+            <feGaussianBlur stdDeviation="5"/>
+        </filter>
+    </defs>
+
+    <!-- The lid and its shadow. -->
+    <g clip-path="url(#outside-screen)">
+        <use href="#lid" fill="#000000" fill-opacity="0.16" transform="translate(0 1)" filter="url(#soft)"/>
+    </g>
+    <use href="#lid" fill="#404040"/>
+
+    <!-- On the bezel: the shade where it meets the screen, and the one the base casts on the lid. -->
+    <g clip-path="url(#bezel)">
+        <use href="#screen" fill="none" stroke="#000000" stroke-opacity="0.08" stroke-width="10" filter="url(#soft)"/>
+        <use href="#base" fill="#000000" fill-opacity="0.35" transform="translate(0 -2)" filter="url(#soft)"/>
+    </g>
+
+    <!-- The base, wider than the lid, and its shadow. -->
+    <use href="#base" fill="#000000" fill-opacity="0.3" transform="translate(0 4)" filter="url(#base-soft)"/>
+    <use href="#base" fill="#404040"/>
+</svg>

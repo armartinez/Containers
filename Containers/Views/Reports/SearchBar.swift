@@ -5,11 +5,11 @@
 //  Created by Axel Martinez on 26/09/2026.
 //
 
-import ContainerSystem
+import ContainersCore
 import SwiftUI
 
 /// The reports' searches: all, each kind, and those saved. Sits in the
-/// dashboard's titlebar, as Console's does, so it shares the toolbar's glass.
+/// dashboard's titlebar, so it shares the toolbar's glass.
 struct SearchBar: View {
     /// What the reports are narrowed by, which the dashboard holds.
     @Binding var filters: [ReportFilter]
@@ -33,9 +33,8 @@ struct SearchBar: View {
             + savedSearches.map(\.filters)
     }
 
-    /// What is being shown, the way Console says which of its messages are:
-    /// the whole of them, one kind at a time, or a search saved by name. A
-    /// search that is none of these can be saved as one.
+    /// What is being shown: all the reports, one kind at a time, or a search
+    /// saved by name. A search that is none of these can be saved as one.
     var body: some View {
         ScopeBar(drawsBackground: false) {
             HStack(spacing: 2) {
@@ -72,9 +71,8 @@ struct SearchBar: View {
     }
 }
 
-/// A button in the bar that acts on what is shown, drawn as Console draws its
-/// Save: outlined and quiet, so that it does not read as another of the
-/// choices beside it.
+/// A button in the bar that acts on what is shown, drawn outlined and quiet,
+/// so that it does not read as another of the choices beside it.
 private struct OutlinedBarButtonStyle: ButtonStyle {
     private static let cornerRadius: CGFloat = 4
 

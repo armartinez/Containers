@@ -5,16 +5,16 @@
 //  Created by Axel Martinez on 2026/02/14.
 //
 
-import ContainerSystem
 import Containerization
 import ContainerizationOCI
+import ContainersCore
 import SwiftUI
 
 struct ImageDetailWindow: View {
     @Environment(ImageManager.self) private var imageManager
     let imageReference: String
 
-    @SwiftUI.State private var image: ImageItem?
+    @SwiftUI.State private var image: ContainersCore.ImageResource?
     @SwiftUI.State private var isLoading: Bool = true
     @SwiftUI.State private var toolbarController = DetailToolbarController()
 
@@ -33,13 +33,15 @@ struct ImageDetailWindow: View {
                         height: DetailPlaceholder.image.height
                     )
             } else {
-                ContentUnavailableView(
-                    "Image Not Found",
-                    systemImage: "cube.transparent",
-                    description: Text(
-                        "The image '\(imageReference)' no longer exists."
-                    )
-                )
+                ContentUnavailableView {
+                    Label {
+                        Text("Image Not Found")
+                    } icon: {
+                        Image(Icon.image)
+                    }
+                } description: {
+                    Text("The image '\(imageReference)' no longer exists.")
+                }
                 .frame(width: 550, height: 320)
             }
         }
@@ -53,9 +55,7 @@ struct ImageDetailWindow: View {
         .navigationTitle(
             image.map { Text($0.displayName) } ?? Text("")
         )
-        .task(id: imageReference) {
-            await load()
-        }
+        .task(id: imageReference, load)
     }
 
     private func load() async {
@@ -63,14 +63,7 @@ struct ImageDetailWindow: View {
         defer { isLoading = false }
 
         do {
-            let items = try await imageManager.list(platform: .current)
-            if let match = items.first(where: {
-                $0.description.reference == imageReference
-            }) {
-                image = ImageItem(match)
-            } else {
-                image = nil
-            }
+            image = try await imageManager.list(platform: .current).first { $0.name == imageReference }
         } catch {
             image = nil
         }
@@ -83,7 +76,7 @@ struct ImageDetailView: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.openURL) private var openURL
 
-    let image: ImageItem
+    let image: ContainersCore.ImageResource
     let toolbarController: DetailToolbarController
 
     @SwiftUI.State private var selectedCategory: DetailCategory = .history
@@ -176,7 +169,7 @@ struct ImageDetailView: View {
             )
         }
         .confirmationDialog(
-            "Delete Image?",
+            "Are you sure you want to delete “\(image.displayName)”?",
             isPresented: $showDeleteConfirmation,
             titleVisibility: .visible
         ) {
@@ -186,21 +179,19 @@ struct ImageDetailView: View {
 
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(
-                "Delete \(image.displayName)? This cannot be undone."
-            )
+            Text("You can’t undo this action.")
         }
-        .errorAlert($errorAlert)
+        .alert($errorAlert)
     }
 
     private var toolbarItems: [DetailToolbarItem] {
         [
-            // A build and a fetch are both reported against the image they
-            // were making, which is the image this window is about.
+            // A build and a fetch are both reported under the identity of the
+            // image they were making, which is the image this window is about.
             .reports(
-                about: image.imageDescription.reference,
+                about: image.resourceID.name,
                 ofKind: [.image, .build],
-                manager: reportManager,
+                from: reportManager,
                 openURL: openURL
             ),
             DetailToolbarItem(

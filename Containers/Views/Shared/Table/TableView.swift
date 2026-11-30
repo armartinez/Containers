@@ -5,7 +5,7 @@
 //  Created by Axel Martinez on 30/05/2026.
 //
 
-import ContainerSystem
+import ContainersCore
 import SwiftUI
 
 enum TableStyle {
@@ -16,40 +16,44 @@ enum TableStyle {
 /// What a table does with its rows. Each table says only this; showing
 /// details, confirming deletes, the toolbar and the context menu are the
 /// table's own.
-struct TableRowActions<Row> {
+struct TableRowActions<RowValue> {
     /// What one row is, e.g. "Container".
     var noun: String
     /// What a row is called when asking to delete it.
-    var name: (Row) -> String
-    var open: (Row) -> Void
-    var canDelete: (Row) -> Bool = { _ in true }
-    var delete: ([Row]) -> Void
-    var canStart: ([Row]) -> Bool = { _ in false }
-    var start: ([Row]) -> Void = { _ in }
-    var canStop: ([Row]) -> Bool = { _ in false }
-    var stop: ([Row]) -> Void = { _ in }
+    var name: (RowValue) -> String
+    var open: (RowValue) -> Void
+    var canDelete: (RowValue) -> Bool = { _ in true }
+    var delete: ([RowValue]) -> Void
+    var canStart: ([RowValue]) -> Bool = { _ in false }
+    var start: ([RowValue]) -> Void = { _ in }
+    var canStop: ([RowValue]) -> Bool = { _ in false }
+    var stop: ([RowValue]) -> Void = { _ in }
     /// The work a row only stands in for, whose own menu it gets instead.
     /// Such a row has nothing to show details of, and deleting it removes
     /// the work without asking, as there is nothing behind it to lose.
-    var pendingWork: (Row) -> ActivitySnapshot? = { _ in nil }
+    ///
+    /// No default, here or for `failure`: a table of `ResourceEntry`s gets both from
+    /// its rows through the initializer below, which the memberwise one would
+    /// otherwise be chosen over.
+    var pendingWork: (RowValue) -> ContainerSystemTask.Snapshot?
     /// The failure marked on a row, which the toolbar can clear.
-    var failure: (Row) -> ActivitySnapshot? = { _ in nil }
+    var failure: (RowValue) -> ContainerSystemTask.Snapshot?
 }
 
-extension TableRowActions where Row: ActivityRow {
+extension TableRowActions {
     /// Rows that work can be under way on say for themselves what work they
     /// stand in for and what failure is marked on them.
-    init(
+    init<Resource>(
         noun: String,
-        name: @escaping (Row) -> String,
-        open: @escaping (Row) -> Void,
-        canDelete: @escaping (Row) -> Bool = { _ in true },
-        delete: @escaping ([Row]) -> Void,
-        canStart: @escaping ([Row]) -> Bool = { _ in false },
-        start: @escaping ([Row]) -> Void = { _ in },
-        canStop: @escaping ([Row]) -> Bool = { _ in false },
-        stop: @escaping ([Row]) -> Void = { _ in }
-    ) {
+        name: @escaping (RowValue) -> String,
+        open: @escaping (RowValue) -> Void,
+        canDelete: @escaping (RowValue) -> Bool = { _ in true },
+        delete: @escaping ([RowValue]) -> Void,
+        canStart: @escaping ([RowValue]) -> Bool = { _ in false },
+        start: @escaping ([RowValue]) -> Void = { _ in },
+        canStop: @escaping ([RowValue]) -> Bool = { _ in false },
+        stop: @escaping ([RowValue]) -> Void = { _ in }
+    ) where RowValue == ResourceEntry<Resource> {
         self.noun = noun
         self.name = name
         self.open = open
@@ -64,53 +68,53 @@ extension TableRowActions where Row: ActivityRow {
     }
 }
 
-struct TableView<Row, Columns, Menu>: View
+struct TableView<RowValue, Columns, Menu>: View
 where
-    Row: Identifiable,
-    Columns: TableColumnContent<Row, KeyPathComparator<Row>>,
+    RowValue: Identifiable,
+    Columns: TableColumnContent<RowValue, KeyPathComparator<RowValue>>,
     Menu: View
 {
-    @Environment(SystemManager.self) private var system
+    @Environment(ContainerSystem.self) private var containerSystem
     @Environment(ActivityCenter.self) private var activityCenter
     @Environment(ReportManager.self) private var reportManager
 
-    @Binding var selection: Set<Row.ID>
+    @Binding var selection: Set<RowValue.ID>
     @Binding var actions: SelectionActions
     @Binding var command: SelectionCommand?
 
-    let rows: [Row]
-    let rowActions: TableRowActions<Row>
+    let rows: [RowValue]
+    let rowActions: TableRowActions<RowValue>
     let refreshTrigger: Int
     let tableStyle: TableStyle
-    let scrollTo: Row.ID?
-    let activityKind: ActivityCenter.Kind?
+    let scrollTo: RowValue.ID?
+    let activityKind: ResourceID.Kind?
     let onClear: () -> Void
     let onRefresh: () async throws -> Void
-    let menu: ([Row]) -> Menu
+    let menu: ([RowValue]) -> Menu
     let columns: Columns
 
-    @State private var sortOrder: [KeyPathComparator<Row>]
+    @State private var sortOrder: [KeyPathComparator<RowValue>]
     @State private var lastUpdated: Date?
-    @State private var loadError: ErrorAlert?
-    @State private var rowsToDelete: [Row] = []
+    @State private var errorAlert: ErrorAlert?
+    @State private var rowsToDelete: [RowValue] = []
     @State private var isConfirmingDelete = false
     @State private var reloaderID = UUID()
 
     init(
-        rows: [Row],
-        selection: Binding<Set<Row.ID>>,
-        sortOrder: [KeyPathComparator<Row>],
+        rows: [RowValue],
+        selection: Binding<Set<RowValue.ID>>,
+        sortOrder: [KeyPathComparator<RowValue>],
         actions: Binding<SelectionActions>,
         command: Binding<SelectionCommand?>,
-        rowActions: TableRowActions<Row>,
+        rowActions: TableRowActions<RowValue>,
         refreshTrigger: Int,
         tableStyle: TableStyle = .inset,
-        scrollTo: Row.ID? = nil,
-        activityKind: ActivityCenter.Kind? = nil,
+        scrollTo: RowValue.ID? = nil,
+        activityKind: ResourceID.Kind? = nil,
         onClear: @escaping () -> Void,
         onRefresh: @escaping () async throws -> Void,
-        @ViewBuilder menu: @escaping ([Row]) -> Menu,
-        @TableColumnBuilder<Row, KeyPathComparator<Row>>
+        @ViewBuilder menu: @escaping ([RowValue]) -> Menu,
+        @TableColumnBuilder<RowValue, KeyPathComparator<RowValue>>
         columns: () -> Columns
     ) {
         self.rows = rows
@@ -131,14 +135,14 @@ where
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if system.status == .running {
+            if containerSystem.isRunning {
                 styledTable
             } else {
                 SystemStatusView()
             }
         }
-        .onChange(of: system.status, initial: true) {
-            guard system.status == .running else {
+        .onChange(of: containerSystem.status, initial: true) {
+            guard containerSystem.isRunning else {
                 onClear()
                 lastUpdated = nil
                 return
@@ -156,13 +160,13 @@ where
             if let activityKind {
                 // An action on these rows executes until they show its outcome.
                 activityCenter.addListReloader(reloaderID, ofKind: activityKind) {
-                    guard system.status == .running else { return }
+                    guard containerSystem.isRunning else { return }
                     await refresh()
                 }
             }
 
             Task {
-                guard system.status == .running else { return }
+                guard containerSystem.isRunning else { return }
                 await refresh()
             }
         }
@@ -183,11 +187,9 @@ where
         .onDeleteCommand {
             perform(.delete, on: selection)
         }
-        .errorAlert($loadError)
+        .alert($errorAlert)
         .confirmationDialog(
-            rowsToDelete.count > 1
-                ? "Delete \(rowsToDelete.count) \(pluralNoun)?"
-                : "Delete \(rowActions.noun)?",
+            deleteConfirmationTitle,
             isPresented: $isConfirmingDelete,
             titleVisibility: .visible
         ) {
@@ -200,14 +202,16 @@ where
                 rowsToDelete = []
             }
         } message: {
-            if rowsToDelete.count > 1 {
-                Text(
-                    "Delete \(rowsToDelete.count) \(pluralNoun.lowercased())? This cannot be undone."
-                )
-            } else if let row = rowsToDelete.first {
-                Text("Delete \(rowActions.name(row))? This cannot be undone.")
-            }
+            Text("You can’t undo this action.")
         }
+    }
+
+    private var deleteConfirmationTitle: String {
+        if rowsToDelete.count == 1, let row = rowsToDelete.first {
+            return "Are you sure you want to delete “\(rowActions.name(row))”?"
+        }
+
+        return "Are you sure you want to delete \(rowsToDelete.count) \(pluralNoun.lowercased())?"
     }
 
     // MARK: - Table
@@ -230,13 +234,13 @@ where
 
     private var table: some View {
         Table(
-            of: Row.self,
+            of: RowValue.self,
             selection: $selection,
             sortOrder: $sortOrder,
             columns: { columns },
             rows: { ForEach(sortedRows) }
         )
-        .contextMenu(forSelectionType: Row.ID.self) { ids in
+        .contextMenu(forSelectionType: RowValue.ID.self) { ids in
             contextMenu(for: ids)
         } primaryAction: { ids in
             perform(.showDetails, on: ids)
@@ -244,18 +248,18 @@ where
     }
 
     @ViewBuilder
-    private func contextMenu(for ids: Set<Row.ID>) -> some View {
+    private func contextMenu(for ids: Set<RowValue.ID>) -> some View {
         let selected = rows(for: ids)
         let pendingWork = selected.compactMap(rowActions.pendingWork)
 
         if !selected.isEmpty, pendingWork.count == selected.count {
-            ActivityMenuItems(
+            TaskMenuItems(
                 work: pendingWork,
                 activityCenter: activityCenter,
                 reportManager: reportManager
             )
         } else if !selected.isEmpty {
-            Button("Show Details", systemImage: "info.circle") {
+            Button("Show Details", systemImage: "list.bullet.below.rectangle") {
                 perform(.showDetails, on: ids)
             }
             .disabled(detailsTarget(in: ids) == nil)
@@ -279,7 +283,7 @@ where
 
     // MARK: - Rows
 
-    private var sortedRows: [Row] {
+    private var sortedRows: [RowValue] {
         rows.sorted(using: sortOrder)
     }
 
@@ -294,12 +298,12 @@ where
         return sortedRows.firstIndex { $0.id == scrollTo }
     }
 
-    private func rows(for ids: Set<Row.ID>) -> [Row] {
+    private func rows(for ids: Set<RowValue.ID>) -> [RowValue] {
         rows.filter { ids.contains($0.id) }
     }
 
     /// Details are shown for one row at a time.
-    private func detailsTarget(in ids: Set<Row.ID>) -> Row? {
+    private func detailsTarget(in ids: Set<RowValue.ID>) -> RowValue? {
         let selected = rows(for: ids)
 
         guard selected.count == 1, let row = selected.first,
@@ -310,7 +314,7 @@ where
     }
 
     /// All of the rows, or none where any of them can't be deleted.
-    private func deletableRows(in ids: Set<Row.ID>) -> [Row] {
+    private func deletableRows(in ids: Set<RowValue.ID>) -> [RowValue] {
         let selected = rows(for: ids)
 
         guard selected.allSatisfy(rowActions.canDelete) else { return [] }
@@ -333,7 +337,7 @@ where
         )
     }
 
-    private func perform(_ command: SelectionCommand, on ids: Set<Row.ID>) {
+    private func perform(_ command: SelectionCommand, on ids: Set<RowValue.ID>) {
         let selected = rows(for: ids)
 
         switch command {
@@ -350,12 +354,12 @@ where
         }
     }
 
-    private func requestDelete(_ rows: [Row]) {
+    private func requestDelete(_ rows: [RowValue]) {
         let pending = rows.filter { rowActions.pendingWork($0) != nil }
 
         if !pending.isEmpty {
-            for work in pending.compactMap(rowActions.pendingWork) {
-                activityCenter.remove(work.id)
+            for id in pending.compactMap(rowActions.pendingWork).compactMap(\.taskID) {
+                activityCenter.remove(id)
             }
 
             selection.subtract(pending.map(\.id))
@@ -374,7 +378,7 @@ where
             try await onRefresh()
             lastUpdated = Date()
         } catch {
-            loadError = ErrorAlert(
+            errorAlert = ErrorAlert(
                 "The \(pluralNoun.lowercased()) couldn’t be loaded.",
                 error: error
             )
@@ -386,19 +390,19 @@ extension TableView where Menu == EmptyView {
     /// A table with nothing of its own in the context menu, beyond showing
     /// details and deleting.
     init(
-        rows: [Row],
-        selection: Binding<Set<Row.ID>>,
-        sortOrder: [KeyPathComparator<Row>],
+        rows: [RowValue],
+        selection: Binding<Set<RowValue.ID>>,
+        sortOrder: [KeyPathComparator<RowValue>],
         actions: Binding<SelectionActions>,
         command: Binding<SelectionCommand?>,
-        rowActions: TableRowActions<Row>,
+        rowActions: TableRowActions<RowValue>,
         refreshTrigger: Int,
         tableStyle: TableStyle = .inset,
-        scrollTo: Row.ID? = nil,
-        activityKind: ActivityCenter.Kind? = nil,
+        scrollTo: RowValue.ID? = nil,
+        activityKind: ResourceID.Kind? = nil,
         onClear: @escaping () -> Void,
         onRefresh: @escaping () async throws -> Void,
-        @TableColumnBuilder<Row, KeyPathComparator<Row>>
+        @TableColumnBuilder<RowValue, KeyPathComparator<RowValue>>
         columns: () -> Columns
     ) {
         self.init(
@@ -427,7 +431,7 @@ struct SelectionActions: Equatable {
     var canStop = false
     var canDelete = false
     /// The failures marked on the rows the table shows, for the toolbar to clear.
-    var failures: [ActivitySnapshot] = []
+    var failures: [ContainerSystemTask.Snapshot] = []
 }
 
 /// A toolbar button pressed, for the view that has the rows to act on.

@@ -6,11 +6,11 @@
 //
 
 import AppKit
-import ContainerSystem
 import Containerization
 import ContainerizationError
 import ContainerizationOCI
 import ContainerizationOS
+import ContainersCore
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -62,9 +62,12 @@ struct CreateImageView: View {
     @SwiftUI.State private var stepTransitionDirection: Int = 1
     @SwiftUI.State private var selectedMethod: CreationMethod?
     @SwiftUI.State private var failure: ErrorAlert?
-    @SwiftUI.State private var pull = ImagePullRequest()
-    @SwiftUI.State private var build = ImageBuildRequest()
-    @SwiftUI.State private var load = ImageLoadRequest()
+    @SwiftUI.State private var pullImageName = ""
+    @SwiftUI.State private var pullTag = "latest"
+    @SwiftUI.State private var pullPlatform: PlatformSelection = .any
+    @SwiftUI.State private var buildForm = ImageBuildForm()
+    @SwiftUI.State private var tarFile: URL?
+    @SwiftUI.State private var forceLoad = false
     @SwiftUI.State private var shouldLoadPullFeaturedImages: Bool = false
     @SwiftUI.State private var paneTitle: String?
 
@@ -72,8 +75,8 @@ struct CreateImageView: View {
         CreateView(
             title: "Create Image",
             isFailed: failure != nil,
-            width: Self.sheetWidth,
-            height: 480,
+            width: .createSheetWidth,
+            height: .createSheetHeight,
             showsHeader: false,
             contentAlignment: .center,
             showsFooterDivider: false,
@@ -91,9 +94,10 @@ struct CreateImageView: View {
                     dismiss()
                 } label: {
                     Text("Cancel")
-                        .frame(width: .sheetButtonLabelWidth)
+                        .frame(minWidth: .sheetButtonLabelWidth)
                 }
                 .buttonStyle(.bordered)
+                .keyboardShortcut(.cancelAction)
 
                 Spacer()
 
@@ -101,7 +105,7 @@ struct CreateImageView: View {
                     action: previousStep,
                     label: {
                         Text("Previous")
-                            .frame(width: .sheetButtonLabelWidth)
+                            .frame(minWidth: .sheetButtonLabelWidth)
                     }
                 )
                 .buttonStyle(.bordered)
@@ -113,7 +117,7 @@ struct CreateImageView: View {
                         action: nextStep,
                         label: {
                             Text("Next")
-                                .frame(width: .sheetButtonLabelWidth)
+                                .frame(minWidth: .sheetButtonLabelWidth)
                         }
                     )
                     .defaultAction(enabled: canProceedToNextStep)
@@ -122,7 +126,7 @@ struct CreateImageView: View {
                         action: createImage,
                         label: {
                             Text("Create")
-                                .frame(width: .sheetButtonLabelWidth)
+                                .frame(minWidth: .sheetButtonLabelWidth)
                         }
                     )
                     .defaultAction(
@@ -169,19 +173,20 @@ struct CreateImageView: View {
                 tarContentTypes: tarContentTypes,
                 shouldLoadPullFeaturedImages: shouldLoadPullFeaturedImages,
                 onFileSelection: { failure = nil },
-                error: $failure,
-                pull: $pull,
-                build: $build,
-                load: $load
+                pullImageName: $pullImageName,
+                pullTag: $pullTag,
+                pullPlatform: $pullPlatform,
+                buildForm: $buildForm,
+                tarFile: $tarFile,
+                forceLoad: $forceLoad
             )
         }
     }
 
-    private static let sheetWidth: CGFloat = 600
     private static let stepAnimation: Animation = .easeOut(duration: 0.2)
 
     private var stepTransition: AnyTransition {
-        let distance = Self.sheetWidth / 3
+        let distance = CGFloat.createSheetWidth / 3
         let shift = stepTransitionDirection > 0 ? distance : -distance
 
         return .asymmetric(
@@ -207,9 +212,9 @@ struct CreateImageView: View {
             return selectedMethod != nil
         case .configuration:
             switch selectedMethod {
-            case .pull: return pull.isComplete
-            case .build: return build.isComplete
-            case .load: return load.isComplete
+            case .pull: return !pullImageName.isEmpty
+            case .build: return buildForm.isComplete
+            case .load: return tarFile != nil
             case .none: return false
             }
         }
@@ -228,15 +233,15 @@ struct CreateImageView: View {
         panel.canChooseDirectories = false
         panel.canCreateDirectories = false
         panel.showsHiddenFiles = true
-        panel.directoryURL = load.tarFile?.parent ?? defaultFileDialogDirectory
+        panel.directoryURL = tarFile?.parent ?? defaultFileDialogDirectory
         panel.allowedContentTypes = tarContentTypes
 
-        guard panel.runModal() == .OK, let url = panel.url else {
-            return
-        }
+        Task {
+            guard let url = await panel.presentAsSheet() else { return }
 
-        load.tarFile = url
-        createImage()
+            tarFile = url
+            createImage()
+        }
     }
 
     private func prepareStepTransition() {
@@ -330,31 +335,29 @@ struct CreateImageView: View {
     /// here rather than left to the manager, so the row can be titled with
     /// what the image is going to be called.
     private func startBuild() throws {
-        guard let contextDirectory = build.contextDirectory, let dockerFile = build.dockerFile else {
+        guard let contextDirectory = buildForm.contextDirectory, let dockerFile = buildForm.dockerFile else {
             throw ContainerizationError(
                 .invalidArgument,
                 message: "Choose a Dockerfile and the folder to build from."
             )
         }
 
-        let tag = build.resolvedTag()
-        let platform = build.targetPlatform
-        let arguments = build.namedArguments
-        let targetStage = build.targetStage
+        let tag = buildForm.resolvedTag()
+        let platform = buildForm.targetPlatform
+        let arguments = buildForm.namedArguments
+        let targetStage = buildForm.targetStage
         let imageManager = imageManager
-
         activityCenter.start(
-            id: ImageItem.identity(for: tag) ?? tag,
-            kind: .image,
-            title: tag,
+            // Named as the image will be, so the row and any report are the image's.
+            on: ResourceID(imageReference: tag),
             failureTitle: failureTitle(for: .build)
         ) { progress in
             try await imageManager.build(
                 dockerFile: dockerFile,
                 contextDirectory: contextDirectory,
                 tag: tag,
-                cpus: 2,
-                memory: 1024.mib(),
+                cpus: Int64(DefaultsStore.getInt(key: .defaultBuildCPUs) ?? 2),
+                memory: DefaultsStore.getUInt64(key: .defaultBuildMemory) ?? 1024.mib(),
                 vSockPort: 8088,
                 outputs: [
                     BuildImageOutputConfiguration(
@@ -371,8 +374,6 @@ struct CreateImageView: View {
                 cacheOut: [],
                 progress: progress
             )
-
-            return nil
         }
     }
 
@@ -380,47 +381,49 @@ struct CreateImageView: View {
     /// is only known once it has been read, so the row is known by the file
     /// until then.
     private func startLoad() throws {
-        guard let tarFile = load.tarFile else {
+        guard let tarFile else {
             throw ContainerizationError(
                 .invalidArgument,
                 message: "Choose the archive to load the image from."
             )
         }
 
-        let force = load.force
+        let force = forceLoad
         let imageManager = imageManager
+        let activityCenter = activityCenter
 
         activityCenter.start(
-            id: tarFile.path,
-            kind: .image,
-            title: tarFile.lastPathComponent,
+            making: .image,
+            from: tarFile,
             failureTitle: failureTitle(for: .load)
         ) { progress in
             let loaded = try await imageManager.load(
                 tar: tarFile,
                 force: force,
                 progress: progress
-            )
+            ) { references in
+                // The images are claimed before any is recorded, so no other work on them runs alongside.
+                try await activityCenter.claim(
+                    references.map(ResourceID.init(imageReference:)),
+                    forWorkOn: .archive(tarFile)
+                )
+            }
 
             // The archive says what it holds only once it has been read, and
             // what it holds is what the row has been standing in for.
-            guard let reference = loaded.first?.reference else { return nil }
-
-            return ImageItem.identity(for: reference) ?? reference
+            return loaded.first.map { ResourceID(imageReference: $0.reference) }
         }
     }
 
     /// Hands the pull over to the row it will land in, which is where it is
     /// watched and stopped from now on.
     private func startPull() {
-        let reference = pull.reference
-        let platform = pull.platform.platform
+        let reference = pullTag.isEmpty ? pullImageName : "\(pullImageName):\(pullTag)"
+        let platform = pullPlatform.platform
         let imageManager = imageManager
-
         activityCenter.start(
-            id: ImageItem.identity(for: reference) ?? reference,
-            kind: .image,
-            title: reference,
+            // Named as the image will be, so the row and any report are the image's.
+            on: ResourceID(imageReference: reference),
             failureTitle: failureTitle(for: .pull)
         ) { progress in
             try await imageManager.pull(
@@ -428,8 +431,6 @@ struct CreateImageView: View {
                 platform: platform,
                 progress: progress
             )
-
-            return nil
         }
     }
 

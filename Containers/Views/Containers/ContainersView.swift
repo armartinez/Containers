@@ -5,25 +5,27 @@
 //  Created by Axel Martinez on 2026/02/05.
 //
 
-import ContainerSystem
+import ContainersCore
 import SwiftUI
 
 struct ContainersView: View {
+    typealias Entry = ResourceEntry<ManagedContainer>
+
     @Environment(ContainerManager.self) private var containerManager
-    @Environment(SystemManager.self) private var system
+    @Environment(ContainerSystem.self) private var containerSystem
     @Environment(VolumeManager.self) private var volumeManager
     @Environment(ActivityCenter.self) private var activityCenter
     @Environment(\.openWindow) private var openWindow
 
     @Binding var searchText: String
     @Binding var runningContainersOnly: Bool
-    @Binding var selection: Set<ContainerItem.ID>
+    @Binding var selection: Set<Entry.ID>
     @Binding var actions: SelectionActions
     @Binding var command: SelectionCommand?
 
     var refreshTrigger: Int
 
-    @State private var containers: [ContainerItem] = []
+    @State private var containers: [ManagedContainer] = []
     @State private var refreshTask: Task<Void, Error>?
     @State private var needsRefresh = false
 
@@ -34,25 +36,25 @@ struct ContainersView: View {
     /// A container still being made gets a row of its own whatever the filter
     /// says, keyed by the name it will have, so it becomes that row in place.
     private func withCreations(
-        _ containers: [ContainerItem]
-    ) -> [ContainerItem] {
-        activityCenter.marked(
-            containers,
+        _ containers: [ManagedContainer]
+    ) -> [Entry] {
+        activityCenter.entries(
+            for: containers,
             ofKind: .container,
+            reportKinds: [.container],
             // An unread failure from an earlier run, unless the container has
             // started since.
-            reportName: { $0.status == .running ? nil : $0.id },
-            reportKinds: [.container],
-            pendingRow: ContainerItem.init(pending:)
+            showsReport: { $0.state != .running },
+            includesPending: true
         )
-        .sorted { $0.id < $1.id }
+        .sorted { $0.name < $1.name }
     }
 
-    private var filteredContainers: [ContainerItem] {
+    private var filteredContainers: [Entry] {
         if trimmedText.isEmpty {
             return withCreations(
                 runningContainersOnly
-                    ? containers.filter({ $0.status == .running }) : containers
+                    ? containers.filter({ $0.state == .running }) : containers
             )
         }
 
@@ -65,26 +67,27 @@ struct ContainersView: View {
 
         return withCreations(
             runningContainersOnly
-                ? filtered.filter({ $0.status == .running }) : filtered
+                ? filtered.filter({ $0.state == .running }) : filtered
         )
     }
 
-    private func startable(
-        _ containers: [ContainerItem]
-    ) -> [ContainerItem] {
-        containers.filter { !$0.isDisabled && $0.status == .stopped }
+    private func startable(_ rows: [Entry]) -> [ManagedContainer] {
+        rows.filter { !$0.isDisabled && $0.state == .stopped && $0.isRunnable }.compactMap(\.resource)
     }
 
-    private func stoppable(
-        _ containers: [ContainerItem]
-    ) -> [ContainerItem] {
-        containers.filter { !$0.isDisabled && $0.status == .running }
+    private func stoppable(_ rows: [Entry]) -> [ManagedContainer] {
+        rows.filter { !$0.isDisabled && $0.state == .running }.compactMap(\.resource)
     }
 
-    private var rowActions: TableRowActions<ContainerItem> {
+    /// Why the app can't start a container, which its row shows.
+    private func notice(for row: Entry) -> RowNotice? {
+        row.resource?.runNotice
+    }
+
+    private var rowActions: TableRowActions<Entry> {
         TableRowActions(
             noun: "Container",
-            name: \.id,
+            name: \.name,
             open: openDetails(for:),
             canDelete: { !$0.isExecuting },
             delete: deleteContainers,
@@ -132,10 +135,11 @@ struct ContainersView: View {
             .width(min: 36, ideal: 44, max: 60)
 
             TableColumn("Name", value: \.name) { container in
-                ActivityRowName(
-                    row: container,
+                ResourceNameCell(
+                    entry: container,
                     activityCenter: activityCenter,
-                    openReport: openWindow.report
+                    openReport: openWindow.report,
+                    notice: notice(for: container)
                 )
             }
             .width(min: 100, ideal: 150, max: 250)
@@ -143,7 +147,7 @@ struct ContainersView: View {
             TableColumn("Image", value: \.imageName) { container in
                 Text(container.imageName)
                     .lineLimit(1)
-                    .rowForeground(for: container)
+                    .rowForeground(for: container, isDimmed: notice(for: container) != nil)
             }
             .width(min: 120, ideal: 180, max: 300)
 
@@ -154,33 +158,32 @@ struct ContainersView: View {
                 )
                 .lineLimit(1)
                 .font(.system(.body, design: .monospaced))
-                .rowForeground(for: container, isDimmed: !container.hasIPAddress)
+                .rowForeground(for: container, isDimmed: !container.hasIPAddress || notice(for: container) != nil)
                 .textSelection(.enabled)
             }
             .width(min: 100, ideal: 120, max: 140)
 
             TableColumn("Uptime", value: \.startedSort) { container in
                 TimelineView(.periodic(from: .now, by: 15)) { context in
-                    Text(
-                        !container.isPending
-                            ? container.formattedUptime(at: context.date) : "—"
-                    )
-                    .lineLimit(1)
-                    .font(.system(.body, design: .monospaced))
-                    .rowForeground(for: container, isDimmed: container.status != .running)
+                    Text(container.resource?.formattedUptime(at: context.date) ?? "—")
+                        .lineLimit(1)
+                        .font(.system(.body, design: .monospaced))
+                        .rowForeground(for: container, isDimmed: container.state != .running || notice(for: container) != nil)
                 }
             }
             .width(min: 80, ideal: 100, max: 140)
         }
         .onChange(of: containerManager.lastContainerChange) {
             Task {
-                guard system.status == .running else { return }
+                guard containerSystem.isRunning else { return }
                 try? await refreshContainers()
             }
         }
     }
 
-    private func openDetails(for container: ContainerItem) {
+    private func openDetails(for row: Entry) {
+        guard let container = row.resource else { return }
+
         openWindow(
             id: ContainersApp.containerDetailWindowID,
             value: container.id
@@ -189,79 +192,82 @@ struct ContainersView: View {
 
     /// Unknown gets its own mark: it shares the stopped colour, and a hollow
     /// ring would pass it off as stopped.
-    private func stateSymbol(for container: ContainerItem) -> String {
-        switch container.status {
-        case .starting, .running, .stopping: "circle.fill"
+    private func stateSymbol(for container: Entry) -> String {
+        switch container.state {
+        case .starting, .running, .stopping, .unknown: "circle.fill"
         case .stopped: "circle"
-        case .unknown: "questionmark.circle"
         }
     }
 
-    private func stateLabel(for container: ContainerItem) -> String {
-        container.status == .unknown
-            ? "Unknown" : container.status.rawValue.localizedCapitalized
+    private func stateLabel(for container: Entry) -> String {
+        container.state == .unknown
+            ? "Unknown" : container.state.rawValue.localizedCapitalized
     }
 
-    private func stateColor(for container: ContainerItem) -> Color {
-        switch container.status {
+    private func stateColor(for container: Entry) -> Color {
+        switch container.state {
         case .running: return .green
         case .starting, .stopping: return .orange
         case .stopped: return .secondary
-        case .unknown: return .secondary
+        // Black, or white in dark mode, where black wouldn't show.
+        case .unknown: return .primary
         }
     }
 
     /// Run as row work, so a failure shows in the row like a creation's.
-    private func startContainers(_ containers: [ContainerItem]) {
+    private func startContainers(_ containers: [ManagedContainer]) {
         let containerManager = containerManager
 
         for container in containers {
-            activityCenter.run(
-                on: container.id,
-                kind: .container,
+            let id = container.id
+
+            activityCenter.start(
+                on: container.resourceID,
                 subtitle: container.imageName,
                 failureTitle: "The container couldn’t be started.",
                 // The state dot shows it.
                 showsProgress: false
-            ) {
-                try await containerManager.run(id: container.id)
+            ) { _ in
+                try await containerManager.run(id: id)
             }
         }
     }
 
-    private func stopContainers(_ containers: [ContainerItem]) {
+    private func stopContainers(_ containers: [ManagedContainer]) {
         let containerManager = containerManager
         let timeout = Int32(UserDefaults.stopContainerTimeoutSeconds)
 
         for container in containers {
-            activityCenter.run(
-                on: container.id,
-                kind: .container,
+            let id = container.id
+
+            activityCenter.start(
+                on: container.resourceID,
                 subtitle: container.imageName,
                 failureTitle: "The container couldn’t be stopped.",
                 // The state dot shows it.
                 showsProgress: false
-            ) {
+            ) { _ in
                 try await containerManager.stop(
-                    ids: [container.id],
+                    ids: [id],
                     timeoutSeconds: timeout
                 )
             }
         }
     }
 
-    private func deleteContainers(_ containers: [ContainerItem]) {
+    private func deleteContainers(_ rows: [Entry]) {
         let containerManager = containerManager
 
-        for container in containers {
-            activityCenter.run(
-                on: container.id,
-                kind: .container,
+        for container in rows.compactMap(\.resource) {
+            let id = container.id
+
+            activityCenter.start(
+                on: container.resourceID,
                 subtitle: container.imageName,
                 failureTitle: "The container couldn’t be deleted."
-            ) {
+            ) { _ in
                 try await containerManager.delete(
-                    ids: [container.id],
+                    ids: [id],
                     force: true
                 )
             }
@@ -282,7 +288,7 @@ struct ContainersView: View {
 
                 while needsRefresh {
                     needsRefresh = false
-                    containers = try await containerManager.list().map(ContainerItem.init)
+                    containers = try await containerManager.list()
                 }
             }
 
@@ -291,8 +297,9 @@ struct ContainersView: View {
     }
 }
 
+#if DEBUG
 #Preview {
-    let reportManager = ReportManager()
+    let reportManager = ReportManager.preview
 
     ContainersView(
         searchText: .constant(""),
@@ -302,8 +309,10 @@ struct ContainersView: View {
         command: .constant(nil),
         refreshTrigger: 0
     )
-    .environment(ContainerManager())
-    .environment(SystemManager())
-    .environment(ActivityCenter(reports: reportManager))
+    .environment(ContainerManager.preview)
+    .environment(ContainerSystem.preview)
+    .environment(SystemActions(containerSystem: .preview))
+    .environment(ActivityCenter(reportManager: reportManager))
     .environment(reportManager)
 }
+#endif

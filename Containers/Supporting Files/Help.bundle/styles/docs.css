@@ -1,0 +1,26 @@
+/* Added to the DocC pages by scripts/build-website.sh. DocC's theme settings
+   cover fonts and icons but not weights, so this gives titles and headings the same
+   semibold weight as the landing page. `#app` outranks DocC's scoped selectors. */
+
+#app h1,
+#app h2,
+#app h3 {
+    font-weight: 600;
+}
+
+#app h1 {
+    letter-spacing: -0.003em;
+}
+
+/* In the app's help window, set by docs.js, the website's breadcrumbs, appearance
+   selector and legal links don't apply. */
+html[data-in-app-help] custom-footer {
+    display: none;
+}
+
+/* The app's help window has its own sidebar, breadcrumbs and search, as Xcode's documentation
+   window does, so DocC's navigation bar and navigator give way to the article. */
+html[data-in-app-help] .documentation-nav,
+html[data-in-app-help] .adjustable-sidebar-width > .sidebar {
+    display: none;
+}

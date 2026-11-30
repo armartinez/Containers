@@ -6,12 +6,13 @@
 //
 
 import AppKit
-import ContainerSystem
+import ContainersCore
 import SwiftUI
 import TipKit
 
 struct DashboardView: View {
-    @Environment(SystemManager.self) private var system
+    @Environment(ContainerSystem.self) private var containerSystem
+    @Environment(SystemActions.self) private var systemActions
     @Environment(ActivityCenter.self) private var activityCenter
     @Environment(ReportManager.self) private var reportManager
 
@@ -19,7 +20,6 @@ struct DashboardView: View {
         NavigationTab(rawValue: UserDefaults.lastSelectedTab) ?? .images
 
     @SwiftUI.State private var errorAlert: ErrorAlert?
-
     @SwiftUI.State private var isFirstLaunch: Bool = UserDefaults.isFirstLaunch
     @SwiftUI.State private var didCancelSetup: Bool = false
     @SwiftUI.State private var showWhatsNew: Bool = UserDefaults.shouldShowWhatsNew
@@ -38,9 +38,9 @@ struct DashboardView: View {
     @SwiftUI.State private var refreshTrigger: Int = 0
     @SwiftUI.State private var searchText: String = ""
     @SwiftUI.State private var runningContainersOnly: Bool = false
-    @SwiftUI.State private var containerSelection: Set<ContainerItem.ID> = []
-    @SwiftUI.State private var imageSelection: Set<ImageItem.ID> = []
-    @SwiftUI.State private var volumeSelection: Set<VolumeItem.ID> = []
+    @SwiftUI.State private var containerSelection: Set<ResourceEntry<ManagedContainer>.ID> = []
+    @SwiftUI.State private var imageSelection: Set<ResourceEntry<ContainersCore.ImageResource>.ID> = []
+    @SwiftUI.State private var volumeSelection: Set<ResourceEntry<VolumeResource>.ID> = []
     @SwiftUI.State private var reportSelection: Set<Report.ID> = []
     @SwiftUI.State private var reportFilters: [ReportFilter] = []
 
@@ -54,15 +54,14 @@ struct DashboardView: View {
     private let addFirstImageTip = AddFirstImageTip()
     private let runContainerTip = RunContainerTip()
 
-    private var isSystemRunning: Bool { system.status == .running }
-
+    private var isSystemRunning: Bool { containerSystem.isRunning }
     private var containersBeingMade: Int {
-        activityCenter.activities(ofKind: .container).count
+        activityCenter.tasks(ofKind: .container).count
     }
 
     /// Only a first start, which has a folder to prepare, reports its steps.
     private var isMakingFolderReady: Bool {
-        system.status == .starting && system.setupProgress != nil
+        containerSystem.status == .starting && containerSystem.setupProgress != nil
     }
 
     @ViewBuilder private var tabContent: some View {
@@ -76,8 +75,6 @@ struct DashboardView: View {
                 command: $selectionCommand,
                 refreshTrigger: refreshTrigger
             )
-            // Not padding: the table must run under the toolbar, or AppKit
-            // draws a line under it.
             .safeAreaPadding(.top)
         case .images:
             ImagesView(
@@ -161,9 +158,7 @@ struct DashboardView: View {
             )
         )
         // A window opened onto a running system never sees it start.
-        .task {
-            await reportManager.refresh()
-        }
+        .task(reportManager.refresh)
         .task {
             // `.popoverTip` can't attach to an AppKit toolbar item.
             for await shouldDisplay in addFirstImageTip.shouldDisplayUpdates {
@@ -194,15 +189,15 @@ struct DashboardView: View {
                     }
                 }
                 .task {
-                    guard !self.isSystemRunning, !self.isFirstLaunch else {
+                    guard !self.isSystemRunning, !self.isFirstLaunch, UserDefaults.startsSystemOnOpen else {
                         return
                     }
 
-                    try? await self.system.start(
+                    try? await self.containerSystem.start(
                         appRoot: UserDefaults.applicationDataRoot
                     )
                 }
-                .errorAlert($errorAlert)
+                .alert($errorAlert)
                 .onChange(of: selectedTab) { _, newTab in
                     UserDefaults.lastSelectedTab = newTab.rawValue
                 }
@@ -227,16 +222,20 @@ struct DashboardView: View {
 
                     selectedTab = .containers
                 }
+                .onChange(of: systemActions.isAskingForKernel) { _, isAskingForKernel in
+                    guard isAskingForKernel else { return }
+
+                    didCancelSetup = false
+                    showSystemSetup = true
+                }
                 .onChange(of: isMakingFolderReady) { _, _ in
-                    guard isMakingFolderReady, !showWhatsNew,
-                        !didCancelSetup
-                    else {
+                    guard isMakingFolderReady, !showWhatsNew, !didCancelSetup else {
                         return
                     }
 
                     showSystemSetup = true
                 }
-                .onChange(of: system.status) { _, status in
+                .onChange(of: containerSystem.status) { _, status in
                     // A run that ended clears the cancel, so the next can
                     // show the sheet.
                     guard status != .starting else { return }
@@ -293,19 +292,19 @@ struct DashboardView: View {
         let failures = selectionActions.failures
 
         // A failure that left no report cannot be read, so it is let go of.
-        for failure in failures where failure.reportID == nil {
-            activityCenter.remove(failure.id)
+        for id in failures.filter({ $0.reportID == nil }).compactMap(\.taskID) {
+            activityCenter.remove(id)
         }
 
         let ids = failures.compactMap(\.reportID)
 
         guard !ids.isEmpty else { return }
 
-        Task { await reportManager.markRead(ids) }
+        Task { await reportManager.markRead(ids: ids) }
     }
 
     private func handlePlusButton() {
-        guard system.status == .running else { return }
+        guard containerSystem.isRunning else { return }
 
         switch selectedTab {
         case .containers:

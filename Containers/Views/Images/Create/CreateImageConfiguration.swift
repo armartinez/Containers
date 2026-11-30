@@ -5,8 +5,8 @@
 //  Created by Axel Martinez on 28/06/2026.
 //
 
-import ContainerSystem
 import ContainerizationOCI
+import ContainersCore
 import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
@@ -18,10 +18,12 @@ struct CreateImageConfiguration: View {
     let shouldLoadPullFeaturedImages: Bool
     let onFileSelection: () -> Void
 
-    @Binding var error: ErrorAlert?
-    @Binding var pull: ImagePullRequest
-    @Binding var build: ImageBuildRequest
-    @Binding var load: ImageLoadRequest
+    @Binding var pullImageName: String
+    @Binding var pullTag: String
+    @Binding var pullPlatform: PlatformSelection
+    @Binding var buildForm: ImageBuildForm
+    @Binding var tarFile: URL?
+    @Binding var forceLoad: Bool
 
     var body: some View {
         Group {
@@ -29,25 +31,25 @@ struct CreateImageConfiguration: View {
             case .pull:
                 PullImageView(
                     shouldLoadFeaturedImages: shouldLoadPullFeaturedImages,
-                    imageName: $pull.imageName,
-                    tag: $pull.tag,
-                    platform: $pull.platform
+                    imageName: $pullImageName,
+                    tag: $pullTag,
+                    platform: $pullPlatform
                 )
             case .build:
                 BuildDockerfileView(
                     defaultFileDialogDirectory: defaultFileDialogDirectory,
-                    error: $error,
-                    contextDirectory: $build.contextDirectory,
-                    dockerFile: $build.dockerFile,
-                    buildTag: $build.tag,
-                    buildPlatform: $build.platform,
-                    buildArguments: $build.arguments,
-                    targetStage: $build.targetStage
+                    onSelection: onFileSelection,
+                    contextDirectory: $buildForm.contextDirectory,
+                    dockerFile: $buildForm.dockerFile,
+                    buildTag: $buildForm.tag,
+                    buildPlatform: $buildForm.platform,
+                    buildArguments: $buildForm.arguments,
+                    targetStage: $buildForm.targetStage
                 )
             case .load:
                 LoadTarImageView(
-                    tarFile: $load.tarFile,
-                    force: $load.force,
+                    tarFile: $tarFile,
+                    force: $forceLoad,
                     tarContentTypes: tarContentTypes,
                     defaultDirectory: defaultFileDialogDirectory,
                     onSelection: onFileSelection
