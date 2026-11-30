@@ -3,12 +3,10 @@ name: Publish Release
 permissions:
   contents: write
 
-# App Store Connect can't notify GitHub directly, so this polls the public
-# App Store lookup and publishes a release once a version is live. A relay for
-# App Store Connect webhooks can send the app-store-release dispatch instead.
+# App Store Connect can't notify GitHub directly, so this runs by hand once a
+# version is live, and publishes a release from the public App Store lookup. A
+# relay for App Store Connect webhooks can send the app-store-release dispatch.
 on:
-  schedule:
-    - cron: '17 */6 * * *'
   workflow_dispatch:
   repository_dispatch:
     types: [app-store-release]
