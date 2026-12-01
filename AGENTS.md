@@ -118,7 +118,7 @@ Rules for where logic goes:
 ## Releases
 
 - To release, set `MARKETING_VERSION` (such as `0.2`), then push a tag with that number on `main`. `containers-testflight.yml` checks that the tag is on `main` and matches the version, then uploads the build to TestFlight.
-- Release notes are the What's New text in App Store Connect; the repository keeps no changelog. `containers-release.yml` polls the App Store and, once a version is live, publishes a GitHub release for its tag with those notes and a Mac App Store link.
+- Release notes are the What's New text in App Store Connect; the repository keeps no changelog. Once a version is live, run `containers-release.yml` from the Actions tab; it publishes a GitHub release for its tag with those notes and a Mac App Store link.
 
 ## Requirements
 
