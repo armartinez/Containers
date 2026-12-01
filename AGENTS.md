@@ -6,8 +6,8 @@ Guidance for coding agents working in this repository.
 
 The project is a single Xcode project with two schemes:
 
-- `Containers (macOS)` builds the app and the `ContainersCore` framework it embeds.
-- `ContainersCoreTests` runs the framework's tests. The app target has no tests.
+- `Containers (macOS)` builds the app and the `ContainersCore` framework it embeds, and runs all the project's tests. Add new test targets to this scheme's test action.
+- `ContainersCoreTests` runs only the framework's tests. The app target has no tests yet.
 
 Signing reads `DEVELOPMENT_TEAM` from `Configuration/Local.xcconfig`, which is ignored by git. Copy `Configuration/Local.xcconfig.example` and fill in a team ID.
 
@@ -16,7 +16,7 @@ xcodebuild -project Containers.xcodeproj -scheme 'Containers (macOS)' build
 ```
 
 ```bash
-xcodebuild -project Containers.xcodeproj -scheme ContainersCoreTests test
+xcodebuild -project Containers.xcodeproj -scheme 'Containers (macOS)' -destination 'platform=macOS' test
 ```
 
 ```bash
@@ -117,8 +117,10 @@ Rules for where logic goes:
 
 ## Releases
 
-- To release, set `MARKETING_VERSION` (such as `0.2`), then push a tag with that number on `main`. `containers-testflight.yml` checks that the tag is on `main` and matches the version, then uploads the build to TestFlight.
-- Release notes are the What's New text in App Store Connect; the repository keeps no changelog. Once a version is live, run `containers-release.yml` from the Actions tab; it publishes a GitHub release for its tag with those notes and a Mac App Store link.
+- To test a build before choosing a version, run `containers-testflight.yml` from the Actions tab on any branch; it uploads the build to TestFlight with no tag or release.
+- To release, set `MARKETING_VERSION` (such as `0.2`), then push a tag with that number on `main`. `containers-testflight.yml` checks that the tag is on `main`, that `containers-build.yml` passed on it and that it matches the version, uploads the final build to TestFlight, and creates a draft GitHub release for the tag.
+- Release notes are written by hand in the draft release: a summary sentence, then one `- ` bullet per change with its pull requests, such as `- Create networks from the Networks tab (#7)`. The App Store What's New text and the website use the same notes without the pull requests; the repository keeps no changelog.
+- Once the version is live, run `containers-release.yml` from the Actions tab; it adds a Mac App Store link to the draft's notes and publishes it.
 
 ## Requirements
 

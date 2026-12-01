@@ -4,8 +4,8 @@ permissions:
   contents: write
 
 # App Store Connect can't notify GitHub directly, so this runs by hand once a
-# version is live, and publishes a release from the public App Store lookup. A
-# relay for App Store Connect webhooks can send the app-store-release dispatch.
+# version is live. It publishes the version's draft release with a Mac App Store
+# link. A relay for App Store Connect webhooks can send the app-store-release dispatch.
 on:
   workflow_dispatch:
   repository_dispatch:
@@ -43,43 +43,39 @@ jobs:
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
           echo "url=${STORE_URL}" >> "${GITHUB_OUTPUT}"
 
-      - name: Check for a release
+      # Pushing a version tag creates the version's draft release, whose notes
+      # are written by hand.
+      - name: Check for a draft release
         id: check
         env:
           VERSION: ${{ steps.store.outputs.version }}
         run: |
-          if gh release view "${VERSION}" > /dev/null 2>&1 ; then
-            echo "Release ${VERSION} already exists."
+          if ! RELEASE=$(gh release view "${VERSION}" --json isDraft,body 2> /dev/null) ; then
+            echo "::warning::Version ${VERSION} is live, but there's no release for it. Pushing tag ${VERSION} creates its draft."
             echo "publish=false" >> "${GITHUB_OUTPUT}"
-          elif ! gh api "repos/${GH_REPO}/git/ref/tags/${VERSION}" > /dev/null 2>&1 ; then
-            echo "::warning::Version ${VERSION} is live, but there's no tag ${VERSION} to release."
+          elif [ "$(jq -r '.isDraft' <<< "${RELEASE}")" != "true" ] ; then
+            echo "Release ${VERSION} is already published."
+            echo "publish=false" >> "${GITHUB_OUTPUT}"
+          elif [ -z "$(jq -r '.body // empty' <<< "${RELEASE}")" ] ; then
+            echo "::warning::The draft release for ${VERSION} has no notes yet."
             echo "publish=false" >> "${GITHUB_OUTPUT}"
           else
             echo "publish=true" >> "${GITHUB_OUTPUT}"
           fi
 
-      # The notes are the version's What's New text from App Store Connect.
-      # A first version can't have any; its release is written by hand.
       - name: Publish release
         if: steps.check.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.store.outputs.version }}
           STORE_URL: ${{ steps.store.outputs.url }}
         run: |
-          NOTES=$(jq -r '.results[0].releaseNotes // empty' "${RUNNER_TEMP}/lookup.json")
-
-          if [ -z "${NOTES}" ] ; then
-            echo "::warning::Version ${VERSION} has no What's New text, so its release needs writing by hand."
-            exit 0
-          fi
-
           {
-            printf '%s\n\n' "${NOTES}"
-            echo "[Download Containers ${VERSION} on the Mac App Store](${STORE_URL})"
+            gh release view "${VERSION}" --json body --jq '.body'
+            echo
+            echo "[Download Containers on the Mac App Store](${STORE_URL})"
           } > "${RUNNER_TEMP}/notes.md"
 
-          gh release create "${VERSION}" \
-            --verify-tag \
+          gh release edit "${VERSION}" \
+            --draft=false \
             --latest \
-            --title "Containers ${VERSION}" \
             --notes-file "${RUNNER_TEMP}/notes.md"

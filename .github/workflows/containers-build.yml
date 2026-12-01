@@ -11,7 +11,106 @@ on:
       - main
       - release/*
 
+env:
+  DEVELOPER_DIR: "/Applications/Xcode_26.6.app/Contents/Developer"
+
 jobs:
-  containers:
-    uses: ./.github/workflows/containers-build-template.yml
-    secrets: inherit
+  build:
+    name: Build
+    if: github.repository == 'try-containers/Containers'
+    timeout-minutes: 60
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+        with:
+          fetch-depth: 0
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Check formatting
+        run: |
+          swift format --recursive --configuration .swift-format -i $(find . -type f -name '*.swift' -not -path "*/.*")
+          git diff
+          if ! git diff --quiet ; then echo the following files require formatting: ; git diff --name-only ; false ; fi
+
+      - name: Lint
+        run: |
+          swift format lint --strict --recursive --configuration .swift-format $(find . -type f -name '*.swift' -not -path "*/.*")
+
+      - name: Resolve packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Containers.xcodeproj \
+            -scheme "Containers (macOS)"
+
+      # Builds the app and every test target in the scheme's test action, and
+      # writes the .xctestrun file that lists them for the Test job.
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project Containers.xcodeproj \
+            -scheme "Containers (macOS)" \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+
+      # The archive keeps the executable permissions and symbolic links that an
+      # artifact loses. Intermediate files the tests don't run are left out.
+      - name: Archive build products
+        run: |
+          tar -C DerivedData/Build/Products \
+            --exclude '*.o' \
+            --exclude '*.swiftmodule' \
+            --exclude '*.dSYM' \
+            --exclude '*.modulemap' \
+            --exclude 'include' \
+            -czf BuildProducts.tar.gz .
+
+      - name: Save build products artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: build-products
+          path: BuildProducts.tar.gz
+          retention-days: 1
+
+  test:
+    name: Test
+    needs: build
+    timeout-minutes: 60
+    runs-on: macos-26
+
+    steps:
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Download build products artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: build-products
+
+      - name: Extract build products
+        run: |
+          mkdir BuildProducts
+          tar -C BuildProducts -xzf BuildProducts.tar.gz
+
+      # Runs the Build job's products, with every test target in its .xctestrun file.
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -xctestrun BuildProducts/*.xctestrun \
+            -destination 'platform=macOS' \
+            -resultBundlePath TestResults.xcresult
+
+      - name: Save test results artifact
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-results
+          path: TestResults.xcresult
+          retention-days: 14
