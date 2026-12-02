@@ -44,9 +44,9 @@ jobs:
             false
           fi
 
-      # Build & Test runs on the commit when it's pushed to main. Re-run this
+      # Build & test runs on the commit when it's pushed to main. Re-run this
       # workflow once that run passes.
-      - name: Check that Build & Test passed
+      - name: Check that Build & test passed
         if: github.ref_type == 'tag'
         run: |
           CONCLUSION=$(
@@ -55,14 +55,17 @@ jobs:
           )
 
           if [ "${CONCLUSION}" != "success" ] ; then
-            echo "::error::Build & Test hasn't passed on ${GITHUB_SHA}, the commit for tag ${VERSION}."
+            echo "::error::Build & test hasn't passed on ${GITHUB_SHA}, the commit for tag ${VERSION}."
             false
           fi
 
   # Formatting, lint and tests run on every pull request; the archive builds the app.
+  # The signing secrets live in the App Store Connect environment, whose protection
+  # rules decide which runs can read them.
   deploy:
     name: Upload to TestFlight
     needs: validate
+    environment: App Store Connect
     timeout-minutes: 60
     runs-on: macos-26
     env:
@@ -85,6 +88,8 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      # The archive is signed to run locally, so only the export needs certificates:
+      # Apple Distribution for the app and Mac Installer Distribution for its package.
       - name: Install signing certificates
         env:
           SIGNING_CERTIFICATES_P12: ${{ secrets.SIGNING_CERTIFICATES_P12 }}
@@ -194,7 +199,7 @@ jobs:
           rm -f "${API_KEY_PATH}"
 
   # The notes are written by hand in the draft, with the pull requests for each
-  # change. Publish Release publishes it once the version is live.
+  # change. Publish release publishes it once the version is live.
   draft:
     name: Create draft release
     needs: deploy
