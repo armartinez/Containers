@@ -84,12 +84,14 @@ jobs:
           echo "KEYCHAIN_PATH=${RUNNER_TEMP}/signing.keychain-db" >> "${GITHUB_ENV}"
           echo "API_KEY_PATH=${RUNNER_TEMP}/AuthKey.p8" >> "${GITHUB_ENV}"
           echo "ARCHIVE_PATH=${RUNNER_TEMP}/Containers.xcarchive" >> "${GITHUB_ENV}"
+          echo "PROFILES_PATH=${HOME}/Library/Developer/Xcode/UserData/Provisioning Profiles" >> "${GITHUB_ENV}"
 
       - name: Show Xcode version
         run: xcodebuild -version
 
       # The archive is signed to run locally, so only the export needs certificates:
-      # Apple Distribution for the app and Mac Installer Distribution for its package.
+      # Apple Distribution for the app and Mac Installer Distribution (named
+      # 3rd Party Mac Developer Installer in the keychain) for its package.
       - name: Install signing certificates
         env:
           SIGNING_CERTIFICATES_P12: ${{ secrets.SIGNING_CERTIFICATES_P12 }}
@@ -106,6 +108,20 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASSWORD}" "${KEYCHAIN_PATH}"
           security list-keychains -d user -s "${KEYCHAIN_PATH}" $(security list-keychains -d user | tr -d '"')
           rm "${CERTIFICATES_PATH}"
+
+      # Signing with an App Store Connect API key uses cloud signing unless the export
+      # is signed manually, which needs the app's Mac App Store provisioning profile.
+      - name: Install provisioning profile
+        env:
+          MAC_APP_STORE_PROVISIONING_PROFILE: ${{ secrets.MAC_APP_STORE_PROVISIONING_PROFILE }}
+        run: |
+          PROFILE_PATH="${RUNNER_TEMP}/profile.provisionprofile"
+          echo -n "${MAC_APP_STORE_PROVISIONING_PROFILE}" | base64 --decode > "${PROFILE_PATH}"
+          PROFILE_UUID=$(security cms -D -i "${PROFILE_PATH}" | plutil -extract UUID raw -)
+
+          mkdir -p "${PROFILES_PATH}"
+          mv "${PROFILE_PATH}" "${PROFILES_PATH}/${PROFILE_UUID}.provisionprofile"
+          echo "PROFILE_UUID=${PROFILE_UUID}" >> "${GITHUB_ENV}"
 
       - name: Install App Store Connect API key
         env:
@@ -173,7 +189,16 @@ jobs:
               <key>teamID</key>
               <string>${DEVELOPMENT_TEAM}</string>
               <key>signingStyle</key>
-              <string>automatic</string>
+              <string>manual</string>
+              <key>signingCertificate</key>
+              <string>Apple Distribution</string>
+              <key>installerSigningCertificate</key>
+              <string>3rd Party Mac Developer Installer</string>
+              <key>provisioningProfiles</key>
+              <dict>
+                  <key>app.containers.Containers</key>
+                  <string>${PROFILE_UUID}</string>
+              </dict>
               <key>manageAppVersionAndBuildNumber</key>
               <false/>
               <key>uploadSymbols</key>
@@ -197,6 +222,7 @@ jobs:
         run: |
           security delete-keychain "${KEYCHAIN_PATH}" || true
           rm -f "${API_KEY_PATH}"
+          rm -f "${PROFILES_PATH}/${PROFILE_UUID}.provisionprofile"
 
   # The notes are written by hand in the draft, with the pull requests for each
   # change. Publish release publishes it once the version is live.
