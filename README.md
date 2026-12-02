@@ -35,7 +35,7 @@ Download Containers from the [Mac App Store](). On first launch it sets up the c
 
 This is a community-led effort, so we welcome as many contributors who can help.
 
-<a href="https://www.buymeacoffee.com/armartinez" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/default-blue.png" alt="Buy Me A Coffee" height="41" width="174"></a>
+To support the project, [sponsor it on GitHub](https://github.com/sponsors/try-containers).
 
 ## Development
 
