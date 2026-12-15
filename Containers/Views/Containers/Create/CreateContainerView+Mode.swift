@@ -15,7 +15,7 @@ extension CreateContainerView {
         var title: String {
             switch self {
             case .create:
-                "Choose options for you new container"
+                "Choose options for your new container"
             case .run:
                 "Choose how you want to run this image"
             }

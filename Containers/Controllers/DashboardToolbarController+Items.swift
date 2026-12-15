@@ -16,22 +16,16 @@ extension DashboardToolbarController: NSToolbarDelegate {
         Self.identifiers
     }
 
-    /// Hides unused items on insert, since AppKit can fill the toolbar after the
-    /// last update. Doesn't read `toolbar.items`: while AppKit loads the items, that
-    /// starts the load again and invalidates the index AppKit is filling.
-    func toolbarWillAddItem(_ notification: Notification) {
-        guard let item = notification.userInfo?["item"] as? NSToolbarItem else {
-            return
-        }
-
-        prepareForInsertion(item)
-    }
-
     func toolbar(
         _ toolbar: NSToolbar,
         itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
+        removePreloadedItem(withIdentifier: itemIdentifier) ?? makeItem(withIdentifier: itemIdentifier)
+    }
+
+    /// `nil` for the standard items, which AppKit makes itself.
+    func makeItem(withIdentifier itemIdentifier: NSToolbarItem.Identifier) -> NSToolbarItem? {
         switch itemIdentifier {
         case Self.filterIdentifier: filterItem(itemIdentifier)
         case Self.addIdentifier:

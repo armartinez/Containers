@@ -67,8 +67,8 @@ final class DashboardToolbarController: NSObject {
 
     private weak var window: NSWindow?
 
-    /// The index of the next item AppKit adds, since it adds them in order.
-    private var nextItemIndex = 0
+    /// Made before AppKit loads the toolbar's items, and handed to it once each.
+    private var preloadedItems: [NSToolbarItem.Identifier: NSToolbarItem] = [:]
 
     /// Keyed by the anchoring button's label.
     private var tipPopovers: [String: NSPopover] = [:]
@@ -94,11 +94,28 @@ final class DashboardToolbarController: NSObject {
         toolbar.autosavesConfiguration = false
         toolbar.displayMode = .iconOnly
 
+        preloadItems()
+
         window.toolbar = toolbar
         window.toolbarStyle = .unified
         window.addTitlebarAccessoryViewController(accessoryController)
 
         applyChrome()
+    }
+
+    /// Makes the items before the window has the toolbar: making one can size a control, which can
+    /// run a pending SwiftUI update that shows the window's toolbar again and so restarts the load
+    /// AppKit is in the middle of.
+    private func preloadItems() {
+        preloadedItems = [:]
+
+        for identifier in Self.identifiers {
+            preloadedItems[identifier] = makeItem(withIdentifier: identifier)
+        }
+    }
+
+    func removePreloadedItem(withIdentifier identifier: NSToolbarItem.Identifier) -> NSToolbarItem? {
+        preloadedItems.removeValue(forKey: identifier)
     }
 
     /// Opaque, though transparent would drop the divider: over the content, the
@@ -152,16 +169,6 @@ final class DashboardToolbarController: NSObject {
 
             return selectionItems.contains(item)
         }
-    }
-
-    func prepareForInsertion(_ item: NSToolbarItem) {
-        // Restarts with the first item, in case AppKit fills the toolbar again.
-        if item.itemIdentifier == Self.identifiers.first {
-            nextItemIndex = 0
-        }
-
-        item.isHidden = !isShown(item.itemIdentifier, at: nextItemIndex)
-        nextItemIndex += 1
     }
 
     func update() {

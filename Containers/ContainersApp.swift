@@ -41,6 +41,13 @@ struct ContainersApp: App {
     @State private var systemActions: SystemActions
 
     init() {
+        #if DEBUG
+        // Crashes at an exception AppKit would otherwise log and survive: an exception that
+        // unwinds a main-actor task leaves Swift's executor tracking stale, and the crash then
+        // surfaces at an unrelated main-actor check. Registered before the app starts running.
+        UserDefaults.standard.register(defaults: ["NSApplicationCrashOnExceptions": true])
+        #endif
+
         // ContainerSystem is initalized here to allow for testability and previews
         let containerSystem = ContainerSystem.shared
         let reportManager = ReportManager()
