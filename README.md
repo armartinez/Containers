@@ -6,10 +6,6 @@
 A modern, native macOS app for running Linux containers.
 Containers pulls, builds and runs OCI images, and manages the containers and volumes made from them, from a dashboard and the menu bar. It is built on Apple's [Containerization](https://github.com/apple/containerization) package: each container runs in its own lightweight virtual machine, started directly by the app, with no daemon or command-line tools to install.
 
-> [!IMPORTANT]
-> Containers is an early version under active development, so you may run into bugs and rough edges. If you do, please [report them](https://github.com/try-containers/Containers/issues/new/choose).
-> Contributions are encouraged and welcome, whether it's a fix, a feature or an improvement to the documentation: see the [Contribution Guide](https://github.com/try-containers/Containers/blob/main/CONTRIBUTING.md) to get started.
-
 ## Get started
 
 ### Requirements
@@ -36,6 +32,10 @@ Download Containers from the [Mac App Store](https://apps.apple.com/app/id675918
 This is a community-led effort, so we welcome as many contributors who can help.
 
 To support the project, [sponsor it on GitHub](https://github.com/sponsors/try-containers).
+
+## Project status
+
+Containers is new and under active development, so you may run into bugs and rough edges. If you do, please [report them](https://github.com/try-containers/Containers/issues/new/choose).
 
 ## Development
 

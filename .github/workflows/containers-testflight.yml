@@ -150,8 +150,9 @@ jobs:
             false
           fi
 
-      # App Store Connect only accepts a Mac app's build number when it's higher than the app's
-      # last upload, in any version, so the next one is read from its builds before archiving.
+      # A Mac app's build numbers must keep going up across versions, so each upload gets the
+      # number after the app's most recent upload. The highest number isn't used: it can belong
+      # to a version that was never released, which App Store Connect doesn't check against.
       - name: Choose the build number
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -201,8 +202,8 @@ jobs:
 
           LATEST_BUILD=$(
             curl --fail --silent --show-error --globoff -H "${AUTHORIZATION}" \
-              "${API}/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=200&fields[builds]=version" \
-              | jq '[.data[].attributes.version | split(".")[0] | tonumber] | max // 0'
+              "${API}/builds?filter[app]=${APP_ID}&sort=-uploadedDate&limit=1&fields[builds]=version" \
+              | jq '.data[0].attributes.version // "0" | split(".")[0] | tonumber'
           )
 
           BUILD_NUMBER=$((LATEST_BUILD + 1))

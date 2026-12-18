@@ -119,7 +119,8 @@ Rules for where logic goes:
 
 - To test a build before choosing a version, run `containers-testflight.yml` from the Actions tab on any branch; it uploads the build to TestFlight with no tag or release.
 - To release, set `MARKETING_VERSION` (such as `0.2`), then push a tag with that number on `main`. `containers-testflight.yml` checks that the tag is on `main`, that `containers-build.yml` passed on it and that it matches the version, uploads the final build to TestFlight, and creates a draft GitHub release for the tag.
-- Release notes are written by hand in the draft release: a summary sentence, then one `- ` bullet per change with its pull requests, such as `- Create networks from the Networks tab (#7)`. The App Store What's New text and the website use the same notes without the pull requests; the repository keeps no changelog.
+- Release notes are written by hand in the draft release, under a `## What's Changed` heading: one `- ` bullet per change in the imperative, with its pull requests and no ending period, such as `- Fix memory leaks after closing windows, failed container starts and image builds (#5, #7)`. The repository keeps no changelog.
+- The App Store What's New text and the website's release notes cover the same changes, without the pull requests and only those that matter to people using the app. The website follows Apple's update notes: What's New and Resolved Issues sections, features described by what they do, fixes in the present tense (`Fixes a typo in the New Container sheet`), no ending periods, and a summary sentence only for a release with a single fix.
 - Once the version is live, run `containers-release.yml` from the Actions tab; it adds a Mac App Store link to the draft's notes and publishes it.
 
 ## Requirements
